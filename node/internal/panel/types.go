@@ -167,6 +167,7 @@ type InboundConfig struct {
 type ConfigSnapshot struct {
 	Config        InboundConfig
 	OutboundRules string
+	WarpPort      uint16
 	ETag          string
 	// NotModified reports that the panel answered 304 for our If-None-Match.
 	NotModified bool
@@ -204,6 +205,7 @@ type batchAck struct {
 // configResponse mirrors the panel's /api/node/v1/config document.
 type configResponse struct {
 	OutboundRules json.RawMessage `json:"outbound_rules"`
+	WarpPort      uint16          `json:"warp_port"`
 	Protocol      string          `json:"protocol"`
 	Version       int             `json:"version"`
 	ListenIP      string          `json:"listen_ip"`

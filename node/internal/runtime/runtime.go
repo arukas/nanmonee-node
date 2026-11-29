@@ -95,6 +95,7 @@ type Config struct {
 	Anytls        AnytlsConfig
 	Tuic          TuicConfig
 	OutboundRules string `json:",omitempty"`
+	WarpPort      uint16 `json:",omitempty"`
 }
 
 // VlessRuntimeConfig wraps a VLESS inbound as a runtime Config.
