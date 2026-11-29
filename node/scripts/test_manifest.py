@@ -55,6 +55,15 @@ DEPENDENCIES = {
         "patched_files": "patches/sing-anytls-130d2e61b889/patched-files.sha256",
         "license_file": "patches/sing-anytls-130d2e61b889/LICENSE",
     },
+    "vmess": {
+        "source": "https://github.com/sagernet/sing-vmess",
+        "version": "v0.2.9-0.20261019223527-a0c58542bd9d",
+        "commit": "a0c58542bd9d99b00ea0c3cfacce6f03cf8a4017",
+        "license": "GPL-3.0-or-later",
+        "patches": ["patches/sing-vmess-a0c58542bd9d/0001-xudp-response-headroom.patch"],
+        "patched_files": "patches/sing-vmess-a0c58542bd9d/patched-files.sha256",
+        "license_file": "patches/sing-vmess-a0c58542bd9d/LICENSE",
+    },
 }
 BUILT_ARTIFACTS = ("node/.build/nanmonee-node", "node/.build/nanmonee-nodectl")
 FALLBACK_ARTIFACTS = ("node/api/node/v1/node_control.proto", "node/scripts/build.sh")

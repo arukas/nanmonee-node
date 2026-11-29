@@ -25,3 +25,9 @@ docker run --rm -v "$ROOT:/src" -w /src/.cache/sing-quic-7e0a5869a5f4 \
 docker run --rm -v "$ROOT:/src" -w /src/.cache/sing-anytls-130d2e61b889 \
   -e GOTOOLCHAIN=local -e GOMODCACHE=/src/.cache/gomod -e GOCACHE=/src/.cache/go-build "$IMAGE" \
   go test -race -count=1 -p=2 ./ ./session/
+
+# Run the XUDP regression separately, then the full sing-vmess suite from the
+# node module so its selected sing version is the production dependency.
+docker run --rm -v "$ROOT:/src" -w /src \
+  -e GOTOOLCHAIN=local -e GOMODCACHE=/src/.cache/gomod -e GOCACHE=/src/.cache/go-build "$IMAGE" \
+  sh -c 'go test -mod=readonly -race -count=1 -run "^TestServerMuxPacketConnWritePacketWithoutHeadroom$" github.com/sagernet/sing-vmess && go test -mod=readonly -race -count=1 -p=2 github.com/sagernet/sing-vmess/...'
