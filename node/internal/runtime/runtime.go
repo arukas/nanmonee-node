@@ -89,11 +89,12 @@ type TuicConfig struct {
 // Config is the inbound this runtime serves. Exactly one protocol is active per
 // process: a node is deployed as a VLESS, Hysteria2, AnyTLS, or TUIC endpoint.
 type Config struct {
-	Protocol  string
-	Vless     VlessConfig
-	Hysteria2 Hysteria2Config
-	Anytls    AnytlsConfig
-	Tuic      TuicConfig
+	Protocol      string
+	Vless         VlessConfig
+	Hysteria2     Hysteria2Config
+	Anytls        AnytlsConfig
+	Tuic          TuicConfig
+	OutboundRules string `json:",omitempty"`
 }
 
 // VlessRuntimeConfig wraps a VLESS inbound as a runtime Config.
@@ -593,6 +594,9 @@ func ValidateTUICConfig(config TuicConfig) error {
 }
 
 func validateConfig(config Config) error {
+	if _, err := parseOutboundRules(config.OutboundRules); err != nil {
+		return err
+	}
 	switch config.Protocol {
 	case ProtocolVless:
 		return validateVlessConfig(config.Vless)

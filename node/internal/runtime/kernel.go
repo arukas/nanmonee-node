@@ -7,6 +7,7 @@ import (
 	"net/netip"
 
 	box "github.com/sagernet/sing-box"
+	"github.com/sagernet/sing-box/adapter"
 	"github.com/sagernet/sing-box/include"
 	"github.com/sagernet/sing-box/option"
 	"github.com/sagernet/sing/common"
@@ -52,21 +53,27 @@ type tuicKernel struct {
 }
 
 func newSingBoxKernel(ctx context.Context, config Config, users []kernelUser, tracker *connectionTracker) (kernel, error) {
+	rules, err := parseOutboundRules(config.OutboundRules)
+	if err != nil {
+		return nil, err
+	}
+	route := outboundRoute(rules)
+	outboundTracker := withOutboundPacketRules(tracker, rules)
 	switch config.Protocol {
 	case ProtocolVless:
-		return newVlessKernel(ctx, config.Vless, users, tracker)
+		return newVlessKernel(ctx, config.Vless, users, outboundTracker, route)
 	case ProtocolHysteria2:
-		return newHysteria2Kernel(ctx, config.Hysteria2, users, tracker)
+		return newHysteria2Kernel(ctx, config.Hysteria2, users, outboundTracker, route)
 	case ProtocolAnytls:
-		return newAnytlsKernel(ctx, config.Anytls, users, tracker)
+		return newAnytlsKernel(ctx, config.Anytls, users, outboundTracker, route)
 	case ProtocolTuic:
-		return newTuicKernel(ctx, config.Tuic, users, tracker)
+		return newTuicKernel(ctx, config.Tuic, users, outboundTracker, route)
 	default:
 		return nil, fmt.Errorf("unsupported inbound protocol %q", config.Protocol)
 	}
 }
 
-func newVlessKernel(ctx context.Context, config VlessConfig, users []kernelUser, tracker *connectionTracker) (kernel, error) {
+func newVlessKernel(ctx context.Context, config VlessConfig, users []kernelUser, tracker adapter.ConnectionTracker, route *option.RouteOptions) (kernel, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -98,7 +105,7 @@ func newVlessKernel(ctx context.Context, config VlessConfig, users []kernelUser,
 			},
 		}},
 		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     &option.RouteOptions{Final: "direct"},
+		Route:     route,
 	}
 	instance, err := startBox(ctx, options, tracker)
 	if err != nil {
@@ -121,7 +128,7 @@ func newVlessKernel(ctx context.Context, config VlessConfig, users []kernelUser,
 	return &vlessKernel{box: instance, inbound: updater}, nil
 }
 
-func newHysteria2Kernel(ctx context.Context, config Hysteria2Config, users []kernelUser, tracker *connectionTracker) (kernel, error) {
+func newHysteria2Kernel(ctx context.Context, config Hysteria2Config, users []kernelUser, tracker adapter.ConnectionTracker, route *option.RouteOptions) (kernel, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -146,7 +153,7 @@ func newHysteria2Kernel(ctx context.Context, config Hysteria2Config, users []ker
 			},
 		}},
 		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     &option.RouteOptions{Final: "direct"},
+		Route:     route,
 	}
 	instance, err := startBox(ctx, options, tracker)
 	if err != nil {
@@ -169,7 +176,7 @@ func newHysteria2Kernel(ctx context.Context, config Hysteria2Config, users []ker
 	return &hysteria2Kernel{box: instance, inbound: updater}, nil
 }
 
-func newAnytlsKernel(ctx context.Context, config AnytlsConfig, users []kernelUser, tracker *connectionTracker) (kernel, error) {
+func newAnytlsKernel(ctx context.Context, config AnytlsConfig, users []kernelUser, tracker adapter.ConnectionTracker, route *option.RouteOptions) (kernel, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -194,7 +201,7 @@ func newAnytlsKernel(ctx context.Context, config AnytlsConfig, users []kernelUse
 			},
 		}},
 		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     &option.RouteOptions{Final: "direct"},
+		Route:     route,
 	}
 	instance, err := startBox(ctx, options, tracker)
 	if err != nil {
@@ -217,7 +224,7 @@ func newAnytlsKernel(ctx context.Context, config AnytlsConfig, users []kernelUse
 	return &anytlsKernel{box: instance, inbound: updater}, nil
 }
 
-func newTuicKernel(ctx context.Context, config TuicConfig, users []kernelUser, tracker *connectionTracker) (kernel, error) {
+func newTuicKernel(ctx context.Context, config TuicConfig, users []kernelUser, tracker adapter.ConnectionTracker, route *option.RouteOptions) (kernel, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -245,7 +252,7 @@ func newTuicKernel(ctx context.Context, config TuicConfig, users []kernelUser, t
 			},
 		}},
 		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     &option.RouteOptions{Final: "direct"},
+		Route:     route,
 	}
 	instance, err := startBox(ctx, options, tracker)
 	if err != nil {
@@ -268,7 +275,7 @@ func newTuicKernel(ctx context.Context, config TuicConfig, users []kernelUser, t
 	return &tuicKernel{box: instance, inbound: updater}, nil
 }
 
-func startBox(ctx context.Context, options option.Options, tracker *connectionTracker) (*box.Box, error) {
+func startBox(ctx context.Context, options option.Options, tracker adapter.ConnectionTracker) (*box.Box, error) {
 	instance, err := box.New(box.Options{Context: include.Context(context.Background()), Options: options})
 	if err != nil {
 		return nil, fmt.Errorf("create sing-box: %w", err)

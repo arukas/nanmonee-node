@@ -165,8 +165,9 @@ type InboundConfig struct {
 
 // ConfigSnapshot pairs the inbound description with its opaque content tag.
 type ConfigSnapshot struct {
-	Config InboundConfig
-	ETag   string
+	Config        InboundConfig
+	OutboundRules string
+	ETag          string
 	// NotModified reports that the panel answered 304 for our If-None-Match.
 	NotModified bool
 }
@@ -202,14 +203,15 @@ type batchAck struct {
 
 // configResponse mirrors the panel's /api/node/v1/config document.
 type configResponse struct {
-	Protocol    string `json:"protocol"`
-	Version     int    `json:"version"`
-	ListenIP    string `json:"listen_ip"`
-	ServerPort  uint32 `json:"server_port"`
-	ServerName  string `json:"server_name"`
-	Network     string `json:"network"`
-	Flow        string `json:"flow"`
-	TLSSettings struct {
+	OutboundRules json.RawMessage `json:"outbound_rules"`
+	Protocol      string          `json:"protocol"`
+	Version       int             `json:"version"`
+	ListenIP      string          `json:"listen_ip"`
+	ServerPort    uint32          `json:"server_port"`
+	ServerName    string          `json:"server_name"`
+	Network       string          `json:"network"`
+	Flow          string          `json:"flow"`
+	TLSSettings   struct {
 		ServerName string          `json:"server_name"`
 		Dest       string          `json:"dest"`
 		PrivateKey string          `json:"private_key"`

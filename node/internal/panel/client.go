@@ -24,7 +24,8 @@ const (
 	maxResponseBytes = 8 << 20
 	// AgentVersion is reported to the panel and to the control plane. It is the
 	// version the updater uses to decide whether this host still needs a release.
-	AgentVersion = "0.11.0-n1"
+	AgentVersion   = "0.12.0"
+	egressProtocol = "nanmonee-egress-v1"
 )
 
 // Options configures a Client. URL, Token, NodeID and NodeType are required.
@@ -214,7 +215,7 @@ func validateHandshake(handshake HandshakeResponse, nodeType string) error {
 	return nil
 }
 
-// Config fetches the VLESS inbound. An empty etag forces a full response.
+// Config fetches the listener and outbound rules. An empty etag forces a full response.
 func (c *Client) Config(ctx context.Context, etag string) (ConfigSnapshot, error) {
 	response, err := c.do(ctx, http.MethodGet, "/api/node/v1/config", nil, nil, etag)
 	if err != nil {
@@ -231,7 +232,7 @@ func (c *Client) Config(ctx context.Context, etag string) (ConfigSnapshot, error
 	if err != nil {
 		return ConfigSnapshot{}, err
 	}
-	return ConfigSnapshot{Config: config, ETag: response.etag}, nil
+	return ConfigSnapshot{Config: config, OutboundRules: string(document.OutboundRules), ETag: response.etag}, nil
 }
 
 func (d configResponse) inbound(nodeType string) (InboundConfig, error) {
@@ -613,6 +614,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	request.Header.Set("User-Agent", "nanmonee-node/"+AgentVersion)
 	request.Header.Set("Authorization", "Bearer "+c.token)
 	request.Header.Set("X-Nanmonee-Node-Id", strconv.FormatInt(c.nodeID, 10))
+	if path == "/api/node/v1/config" {
+		request.Header.Set("X-Nanmonee-Egress-Protocol", egressProtocol)
+	}
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
