@@ -62,6 +62,7 @@ type Hysteria2Config struct {
 	ServerName      string
 	CertificatePath string
 	PrivateKeyPath  string
+	ObfsPassword    string
 }
 
 // AnytlsConfig carries the listener and the absolute certificate paths for the

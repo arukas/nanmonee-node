@@ -84,8 +84,11 @@ func TestHysteria2ConfigIsParsedAndHotUpdatable(t *testing.T) {
 	document := `{"protocol":"hysteria2","version":2,"listen_ip":"::","server_port":51443,"server_name":"rn-sea.acris.cc","cert_config":{"cert_mode":"file","cert_file":"/etc/nanmonee/tls-hysteria2/fullchain.pem","key_file":"/etc/nanmonee/tls-hysteria2/privkey.pem"}}`
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assertNodeAuth(t, r)
+		if r.Header.Get("X-Nanmonee-Hysteria2-Obfs") != "salamander" {
+			t.Error("Hysteria2 obfuscation capability missing")
+		}
 		w.Header().Set("ETag", `"hy2"`)
-		_, _ = w.Write([]byte(document))
+		_, _ = w.Write([]byte(`{"obfs_password":"fixture-salamander",` + document[1:]))
 	}))
 	defer server.Close()
 
@@ -100,6 +103,7 @@ func TestHysteria2ConfigIsParsedAndHotUpdatable(t *testing.T) {
 		ServerName:      "rn-sea.acris.cc",
 		CertificatePath: "/etc/nanmonee/tls-hysteria2/fullchain.pem",
 		PrivateKeyPath:  "/etc/nanmonee/tls-hysteria2/privkey.pem",
+		ObfsPassword:    "fixture-salamander",
 	}) {
 		t.Fatalf("unexpected config: %+v", snapshot.Config)
 	}

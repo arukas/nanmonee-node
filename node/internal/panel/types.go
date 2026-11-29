@@ -133,6 +133,7 @@ type Hysteria2Config struct {
 	ServerName      string
 	CertificatePath string
 	PrivateKeyPath  string
+	ObfsPassword    string
 }
 
 // AnytlsConfig is the TLS inbound description returned by /api/node/v1/config.
@@ -204,6 +205,7 @@ type batchAck struct {
 
 // configResponse mirrors the panel's /api/node/v1/config document.
 type configResponse struct {
+	ObfsPassword  string          `json:"obfs_password"`
 	OutboundRules json.RawMessage `json:"outbound_rules"`
 	WarpPort      uint16          `json:"warp_port"`
 	Protocol      string          `json:"protocol"`

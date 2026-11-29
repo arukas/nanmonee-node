@@ -140,6 +140,10 @@ func newHysteria2Kernel(ctx context.Context, config Hysteria2Config, users []ker
 		return nil, err
 	}
 	listen, _ := netip.ParseAddr(config.Listen)
+	var obfs *option.Hysteria2Obfs
+	if config.ObfsPassword != "" {
+		obfs = &option.Hysteria2Obfs{Type: "salamander", Password: config.ObfsPassword}
+	}
 	options.Inbounds = []option.Inbound{{
 		Type: "hysteria2",
 		Tag:  "hysteria2",
@@ -149,6 +153,7 @@ func newHysteria2Kernel(ctx context.Context, config Hysteria2Config, users []ker
 				ListenPort: uint16(config.Port),
 			},
 			Users: hysteria2Users(users),
+			Obfs:  obfs,
 			InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{TLS: &option.InboundTLSOptions{
 				Enabled:         true,
 				ServerName:      config.ServerName,

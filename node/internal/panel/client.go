@@ -24,7 +24,7 @@ const (
 	maxResponseBytes = 8 << 20
 	// AgentVersion is reported to the panel and to the control plane. It is the
 	// version the updater uses to decide whether this host still needs a release.
-	AgentVersion           = "0.13.0"
+	AgentVersion           = "0.14.0"
 	egressProtocol         = "nanmonee-egress-v1"
 	extendedEgressProtocol = "nanmonee-egress-v2"
 )
@@ -296,6 +296,7 @@ func (d configResponse) hysteria2() (Hysteria2Config, error) {
 		ServerName:      serverName,
 		CertificatePath: d.CertConfig.CertFile,
 		PrivateKeyPath:  d.CertConfig.KeyFile,
+		ObfsPassword:    d.ObfsPassword,
 	}, nil
 }
 
@@ -618,6 +619,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if path == "/api/node/v1/config" {
 		request.Header.Set("X-Nanmonee-Egress-Protocol", egressProtocol)
 		request.Header.Set("X-Nanmonee-Extended-Egress-Protocol", extendedEgressProtocol)
+		if c.nodeType == NodeTypeHysteria {
+			request.Header.Set("X-Nanmonee-Hysteria2-Obfs", "salamander")
+		}
 	}
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
