@@ -358,6 +358,7 @@ func inboundConfig(document panel.InboundConfig) (noderuntime.Config, error) {
 			ServerName:      document.Hysteria2.ServerName,
 			CertificatePath: document.Hysteria2.CertificatePath,
 			PrivateKeyPath:  document.Hysteria2.PrivateKeyPath,
+			ObfsPassword:    document.Hysteria2.ObfsPassword,
 		}), nil
 	case noderuntime.ProtocolTuic:
 		return noderuntime.TuicRuntimeConfig(noderuntime.TuicConfig{

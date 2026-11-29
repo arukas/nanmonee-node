@@ -159,7 +159,7 @@ func startUDPEchoServer(t *testing.T) M.Socksaddr {
 
 // newHysteria2Client builds a real sing-quic client that verifies the server
 // certificate against the generated CA instead of skipping verification.
-func newHysteria2Client(t *testing.T, port uint32, files testTLSFiles, password string) (*hysteria2.Client, *countingDialer) {
+func newHysteria2Client(t *testing.T, port uint32, files testTLSFiles, password string, obfs ...string) (*hysteria2.Client, *countingDialer) {
 	t.Helper()
 	tlsConfig, err := tls.NewClient(context.Background(), logger.NOP(), "127.0.0.1", option.OutboundTLSOptions{
 		Enabled:     true,
@@ -170,13 +170,18 @@ func newHysteria2Client(t *testing.T, port uint32, files testTLSFiles, password 
 		t.Fatal(err)
 	}
 	dialer := new(countingDialer)
+	var salamander string
+	if len(obfs) > 0 {
+		salamander = obfs[0]
+	}
 	client, err := hysteria2.NewClient(hysteria2.ClientOptions{
-		Context:       context.Background(),
-		Dialer:        dialer,
-		Logger:        logger.NOP(),
-		ServerAddress: M.ParseSocksaddr(fmt.Sprintf("127.0.0.1:%d", port)),
-		Password:      password,
-		TLSConfig:     tlsConfig,
+		Context:            context.Background(),
+		Dialer:             dialer,
+		Logger:             logger.NOP(),
+		ServerAddress:      M.ParseSocksaddr(fmt.Sprintf("127.0.0.1:%d", port)),
+		Password:           password,
+		SalamanderPassword: salamander,
+		TLSConfig:          tlsConfig,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -210,6 +215,7 @@ func TestHysteria2RealQuicSessionIdentityRotationRevocationAndReadd(t *testing.T
 	files := newTestTLSFiles(t)
 	port := freeUDPPort(t)
 	config := hysteria2TestConfig(t, files, port)
+	config.ObfsPassword = "fixture-salamander"
 	runtime, err := New(Hysteria2RuntimeConfig(config))
 	if err != nil {
 		t.Fatal(err)
@@ -219,8 +225,8 @@ func TestHysteria2RealQuicSessionIdentityRotationRevocationAndReadd(t *testing.T
 
 	const passwordA = "11111111-1111-4111-8111-111111111111"
 	const passwordB = "22222222-2222-4222-8222-222222222222"
-	clientA, dialsA := newHysteria2Client(t, port, files, passwordA)
-	clientB, dialsB := newHysteria2Client(t, port, files, passwordB)
+	clientA, dialsA := newHysteria2Client(t, port, files, passwordA, config.ObfsPassword)
+	clientB, dialsB := newHysteria2Client(t, port, files, passwordB, config.ObfsPassword)
 
 	applied := func(users ...User) {
 		t.Helper()
@@ -313,7 +319,7 @@ func TestHysteria2RealQuicSessionIdentityRotationRevocationAndReadd(t *testing.T
 	if dialsA.dials.Load() <= revokedDials {
 		t.Fatal("re-authorization reused the revoked QUIC session")
 	}
-	freshA, _ := newHysteria2Client(t, port, files, passwordA)
+	freshA, _ := newHysteria2Client(t, port, files, passwordA, config.ObfsPassword)
 	if echoed, err := roundTrip(t, freshA, echo, payload); err != nil || string(echoed) != "ping" {
 		t.Fatalf("a fresh authentication after re-add failed: %q %v", echoed, err)
 	}
@@ -324,7 +330,7 @@ func TestHysteria2RealQuicSessionIdentityRotationRevocationAndReadd(t *testing.T
 	if echoed, err := roundTrip(t, clientA, echo, payload); err == nil || string(echoed) == "ping" {
 		t.Fatalf("rotation left the old credential usable: %q %v", echoed, err)
 	}
-	clientC, dialsC := newHysteria2Client(t, port, files, passwordC)
+	clientC, dialsC := newHysteria2Client(t, port, files, passwordC, config.ObfsPassword)
 	if echoed, err := roundTrip(t, clientC, echo, payload); err != nil || string(echoed) != "ping" {
 		t.Fatalf("the rotated credential was rejected: %q %v", echoed, err)
 	}
