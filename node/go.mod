@@ -185,4 +185,6 @@ require (
 replace github.com/sagernet/sing-box => ./.cache/sing-box-v1.14.4
 replace github.com/sagernet/sing-quic => ./.cache/sing-quic-7e0a5869a5f4
 
+replace github.com/sagernet/sing-vmess => ./.cache/sing-vmess-a0c58542bd9d
+
 replace github.com/anytls/sing-anytls => ./.cache/sing-anytls-130d2e61b889

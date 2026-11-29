@@ -24,7 +24,7 @@ const (
 	maxResponseBytes = 8 << 20
 	// AgentVersion is reported to the panel and to the control plane. It is the
 	// version the updater uses to decide whether this host still needs a release.
-	AgentVersion           = "0.14.0"
+	AgentVersion           = "0.14.1"
 	egressProtocol         = "nanmonee-egress-v1"
 	extendedEgressProtocol = "nanmonee-egress-v2"
 )
