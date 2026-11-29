@@ -196,12 +196,15 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 func TestConfigParsesRealitySettings(t *testing.T) {
 	const rules = `[{"action":"reject","port":[25]},{"action":"reject","domain_suffix":["google.com"]}]`
 	document := `{"protocol":"vless","listen_ip":"::","server_port":31470,"network":"tcp","flow":"xtls-rprx-vision",
-		"outbound_rules":` + rules + `,
+		"warp_port":1080,"outbound_rules":` + rules + `,
 		"tls_settings":{"server_name":"www.apple.com","dest":"www.apple.com:443","private_key":"` + strings.Repeat("A", 43) + `","short_id":["0123456789abcdef"]}}`
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assertNodeAuth(t, r)
 		if r.Header.Get("X-Nanmonee-Egress-Protocol") != "nanmonee-egress-v1" {
 			t.Error("missing outbound rule capability")
+		}
+		if r.Header.Get("X-Nanmonee-Extended-Egress-Protocol") != "nanmonee-egress-v2" {
+			t.Error("missing extended egress capability")
 		}
 		w.Header().Set("ETag", `"abc"`)
 		_, _ = w.Write([]byte(document))
@@ -218,8 +221,8 @@ func TestConfigParsesRealitySettings(t *testing.T) {
 	if snapshot.Config.Vless.ShortID != "0123456789abcdef" || snapshot.ETag != `"abc"` {
 		t.Fatalf("unexpected short ID or ETag: %+v", snapshot)
 	}
-	if snapshot.OutboundRules != rules {
-		t.Fatalf("unexpected outbound rules: %s", snapshot.OutboundRules)
+	if snapshot.OutboundRules != rules || snapshot.WarpPort != 1080 {
+		t.Fatalf("unexpected egress: %s, WARP port %d", snapshot.OutboundRules, snapshot.WarpPort)
 	}
 }
 

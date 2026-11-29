@@ -24,8 +24,9 @@ const (
 	maxResponseBytes = 8 << 20
 	// AgentVersion is reported to the panel and to the control plane. It is the
 	// version the updater uses to decide whether this host still needs a release.
-	AgentVersion   = "0.12.0"
-	egressProtocol = "nanmonee-egress-v1"
+	AgentVersion           = "0.13.0"
+	egressProtocol         = "nanmonee-egress-v1"
+	extendedEgressProtocol = "nanmonee-egress-v2"
 )
 
 // Options configures a Client. URL, Token, NodeID and NodeType are required.
@@ -232,7 +233,7 @@ func (c *Client) Config(ctx context.Context, etag string) (ConfigSnapshot, error
 	if err != nil {
 		return ConfigSnapshot{}, err
 	}
-	return ConfigSnapshot{Config: config, OutboundRules: string(document.OutboundRules), ETag: response.etag}, nil
+	return ConfigSnapshot{Config: config, OutboundRules: string(document.OutboundRules), WarpPort: document.WarpPort, ETag: response.etag}, nil
 }
 
 func (d configResponse) inbound(nodeType string) (InboundConfig, error) {
@@ -616,6 +617,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	request.Header.Set("X-Nanmonee-Node-Id", strconv.FormatInt(c.nodeID, 10))
 	if path == "/api/node/v1/config" {
 		request.Header.Set("X-Nanmonee-Egress-Protocol", egressProtocol)
+		request.Header.Set("X-Nanmonee-Extended-Egress-Protocol", extendedEgressProtocol)
 	}
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")

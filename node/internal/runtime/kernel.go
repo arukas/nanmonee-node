@@ -57,56 +57,63 @@ func newSingBoxKernel(ctx context.Context, config Config, users []kernelUser, tr
 	if err != nil {
 		return nil, err
 	}
-	route := outboundRoute(rules)
+	options := option.Options{
+		Log:       &option.LogOptions{Disabled: true},
+		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
+		Route:     outboundRoute(rules, config.WarpPort),
+	}
+	if config.WarpPort != 0 {
+		options.Outbounds = append(options.Outbounds, option.Outbound{Type: "socks", Tag: "warp", Options: &option.SOCKSOutboundOptions{
+			ServerOptions: option.ServerOptions{Server: "127.0.0.1", ServerPort: config.WarpPort},
+			Version:       "5",
+			Network:       "tcp",
+		}})
+		rules = append(rules, googleWarpUDP)
+	}
 	outboundTracker := withOutboundPacketRules(tracker, rules)
 	switch config.Protocol {
 	case ProtocolVless:
-		return newVlessKernel(ctx, config.Vless, users, outboundTracker, route)
+		return newVlessKernel(ctx, config.Vless, users, outboundTracker, options)
 	case ProtocolHysteria2:
-		return newHysteria2Kernel(ctx, config.Hysteria2, users, outboundTracker, route)
+		return newHysteria2Kernel(ctx, config.Hysteria2, users, outboundTracker, options)
 	case ProtocolAnytls:
-		return newAnytlsKernel(ctx, config.Anytls, users, outboundTracker, route)
+		return newAnytlsKernel(ctx, config.Anytls, users, outboundTracker, options)
 	case ProtocolTuic:
-		return newTuicKernel(ctx, config.Tuic, users, outboundTracker, route)
+		return newTuicKernel(ctx, config.Tuic, users, outboundTracker, options)
 	default:
 		return nil, fmt.Errorf("unsupported inbound protocol %q", config.Protocol)
 	}
 }
 
-func newVlessKernel(ctx context.Context, config VlessConfig, users []kernelUser, tracker adapter.ConnectionTracker, route *option.RouteOptions) (kernel, error) {
+func newVlessKernel(ctx context.Context, config VlessConfig, users []kernelUser, tracker adapter.ConnectionTracker, options option.Options) (kernel, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	listen, _ := netip.ParseAddr(config.Listen)
-	options := option.Options{
-		Log: &option.LogOptions{Disabled: true},
-		Inbounds: []option.Inbound{{
-			Type: "vless",
-			Tag:  "vless",
-			Options: &option.VLESSInboundOptions{
-				ListenOptions: option.ListenOptions{
-					Listen:     common.Ptr(badoption.Addr(listen)),
-					ListenPort: uint16(config.Port),
-				},
-				Users: vlessUsers(users),
-				InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{TLS: &option.InboundTLSOptions{
-					Enabled:    true,
-					ServerName: config.ServerName,
-					Reality: &option.InboundRealityOptions{
-						Enabled: true,
-						Handshake: option.InboundRealityHandshakeOptions{ServerOptions: option.ServerOptions{
-							Server:     config.HandshakeServer,
-							ServerPort: uint16(config.HandshakePort),
-						}},
-						PrivateKey: config.RealityPrivateKey,
-						ShortID:    badoption.Listable[string]{config.RealityShortID},
-					},
-				}},
+	options.Inbounds = []option.Inbound{{
+		Type: "vless",
+		Tag:  "vless",
+		Options: &option.VLESSInboundOptions{
+			ListenOptions: option.ListenOptions{
+				Listen:     common.Ptr(badoption.Addr(listen)),
+				ListenPort: uint16(config.Port),
 			},
-		}},
-		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     route,
-	}
+			Users: vlessUsers(users),
+			InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{TLS: &option.InboundTLSOptions{
+				Enabled:    true,
+				ServerName: config.ServerName,
+				Reality: &option.InboundRealityOptions{
+					Enabled: true,
+					Handshake: option.InboundRealityHandshakeOptions{ServerOptions: option.ServerOptions{
+						Server:     config.HandshakeServer,
+						ServerPort: uint16(config.HandshakePort),
+					}},
+					PrivateKey: config.RealityPrivateKey,
+					ShortID:    badoption.Listable[string]{config.RealityShortID},
+				},
+			}},
+		},
+	}}
 	instance, err := startBox(ctx, options, tracker)
 	if err != nil {
 		return nil, err
@@ -128,33 +135,28 @@ func newVlessKernel(ctx context.Context, config VlessConfig, users []kernelUser,
 	return &vlessKernel{box: instance, inbound: updater}, nil
 }
 
-func newHysteria2Kernel(ctx context.Context, config Hysteria2Config, users []kernelUser, tracker adapter.ConnectionTracker, route *option.RouteOptions) (kernel, error) {
+func newHysteria2Kernel(ctx context.Context, config Hysteria2Config, users []kernelUser, tracker adapter.ConnectionTracker, options option.Options) (kernel, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	listen, _ := netip.ParseAddr(config.Listen)
-	options := option.Options{
-		Log: &option.LogOptions{Disabled: true},
-		Inbounds: []option.Inbound{{
-			Type: "hysteria2",
-			Tag:  "hysteria2",
-			Options: &option.Hysteria2InboundOptions{
-				ListenOptions: option.ListenOptions{
-					Listen:     common.Ptr(badoption.Addr(listen)),
-					ListenPort: uint16(config.Port),
-				},
-				Users: hysteria2Users(users),
-				InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{TLS: &option.InboundTLSOptions{
-					Enabled:         true,
-					ServerName:      config.ServerName,
-					CertificatePath: config.CertificatePath,
-					KeyPath:         config.PrivateKeyPath,
-				}},
+	options.Inbounds = []option.Inbound{{
+		Type: "hysteria2",
+		Tag:  "hysteria2",
+		Options: &option.Hysteria2InboundOptions{
+			ListenOptions: option.ListenOptions{
+				Listen:     common.Ptr(badoption.Addr(listen)),
+				ListenPort: uint16(config.Port),
 			},
-		}},
-		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     route,
-	}
+			Users: hysteria2Users(users),
+			InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{TLS: &option.InboundTLSOptions{
+				Enabled:         true,
+				ServerName:      config.ServerName,
+				CertificatePath: config.CertificatePath,
+				KeyPath:         config.PrivateKeyPath,
+			}},
+		},
+	}}
 	instance, err := startBox(ctx, options, tracker)
 	if err != nil {
 		return nil, err
@@ -176,33 +178,28 @@ func newHysteria2Kernel(ctx context.Context, config Hysteria2Config, users []ker
 	return &hysteria2Kernel{box: instance, inbound: updater}, nil
 }
 
-func newAnytlsKernel(ctx context.Context, config AnytlsConfig, users []kernelUser, tracker adapter.ConnectionTracker, route *option.RouteOptions) (kernel, error) {
+func newAnytlsKernel(ctx context.Context, config AnytlsConfig, users []kernelUser, tracker adapter.ConnectionTracker, options option.Options) (kernel, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	listen, _ := netip.ParseAddr(config.Listen)
-	options := option.Options{
-		Log: &option.LogOptions{Disabled: true},
-		Inbounds: []option.Inbound{{
-			Type: "anytls",
-			Tag:  "anytls",
-			Options: &option.AnyTLSInboundOptions{
-				ListenOptions: option.ListenOptions{
-					Listen:     common.Ptr(badoption.Addr(listen)),
-					ListenPort: uint16(config.Port),
-				},
-				Users: anytlsUsers(users),
-				InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{TLS: &option.InboundTLSOptions{
-					Enabled:         true,
-					ServerName:      config.ServerName,
-					CertificatePath: config.CertificatePath,
-					KeyPath:         config.PrivateKeyPath,
-				}},
+	options.Inbounds = []option.Inbound{{
+		Type: "anytls",
+		Tag:  "anytls",
+		Options: &option.AnyTLSInboundOptions{
+			ListenOptions: option.ListenOptions{
+				Listen:     common.Ptr(badoption.Addr(listen)),
+				ListenPort: uint16(config.Port),
 			},
-		}},
-		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     route,
-	}
+			Users: anytlsUsers(users),
+			InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{TLS: &option.InboundTLSOptions{
+				Enabled:         true,
+				ServerName:      config.ServerName,
+				CertificatePath: config.CertificatePath,
+				KeyPath:         config.PrivateKeyPath,
+			}},
+		},
+	}}
 	instance, err := startBox(ctx, options, tracker)
 	if err != nil {
 		return nil, err
@@ -224,36 +221,31 @@ func newAnytlsKernel(ctx context.Context, config AnytlsConfig, users []kernelUse
 	return &anytlsKernel{box: instance, inbound: updater}, nil
 }
 
-func newTuicKernel(ctx context.Context, config TuicConfig, users []kernelUser, tracker adapter.ConnectionTracker, route *option.RouteOptions) (kernel, error) {
+func newTuicKernel(ctx context.Context, config TuicConfig, users []kernelUser, tracker adapter.ConnectionTracker, options option.Options) (kernel, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	listen, _ := netip.ParseAddr(config.Listen)
-	options := option.Options{
-		Log: &option.LogOptions{Disabled: true},
-		Inbounds: []option.Inbound{{
-			Type: "tuic",
-			Tag:  "tuic",
-			Options: &option.TUICInboundOptions{
-				ListenOptions: option.ListenOptions{
-					Listen:     common.Ptr(badoption.Addr(listen)),
-					ListenPort: uint16(config.Port),
-				},
-				Users:             tuicUsers(users),
-				CongestionControl: "cubic",
-				ZeroRTTHandshake:  false,
-				InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{TLS: &option.InboundTLSOptions{
-					Enabled:         true,
-					ServerName:      config.ServerName,
-					ALPN:            badoption.Listable[string]{"h3"},
-					CertificatePath: config.CertificatePath,
-					KeyPath:         config.PrivateKeyPath,
-				}},
+	options.Inbounds = []option.Inbound{{
+		Type: "tuic",
+		Tag:  "tuic",
+		Options: &option.TUICInboundOptions{
+			ListenOptions: option.ListenOptions{
+				Listen:     common.Ptr(badoption.Addr(listen)),
+				ListenPort: uint16(config.Port),
 			},
-		}},
-		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     route,
-	}
+			Users:             tuicUsers(users),
+			CongestionControl: "cubic",
+			ZeroRTTHandshake:  false,
+			InboundTLSOptionsContainer: option.InboundTLSOptionsContainer{TLS: &option.InboundTLSOptions{
+				Enabled:         true,
+				ServerName:      config.ServerName,
+				ALPN:            badoption.Listable[string]{"h3"},
+				CertificatePath: config.CertificatePath,
+				KeyPath:         config.PrivateKeyPath,
+			}},
+		},
+	}}
 	instance, err := startBox(ctx, options, tracker)
 	if err != nil {
 		return nil, err
