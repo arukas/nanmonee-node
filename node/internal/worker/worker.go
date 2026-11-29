@@ -293,6 +293,7 @@ func (w *Worker) pullConfig(ctx context.Context, initial bool) error {
 	if err != nil {
 		return err
 	}
+	config.OutboundRules = snapshot.OutboundRules
 	w.mu.Lock()
 	w.configETag = snapshot.ETag
 	w.pendingConfig = config
