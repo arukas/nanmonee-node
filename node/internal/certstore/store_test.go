@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -80,6 +81,9 @@ func TestStoreRejectsInvalidMaterialWithoutReturningUsablePaths(t *testing.T) {
 			certificatePath, keyPath, err := store.Put(material.certificate, material.key)
 			if err == nil || certificatePath != "" || keyPath != "" {
 				t.Fatalf("invalid material returned paths %q %q: %v", certificatePath, keyPath, err)
+			}
+			if !errors.Is(err, ErrInvalidMaterial) {
+				t.Fatalf("invalid material was not classified: %v", err)
 			}
 		})
 	}

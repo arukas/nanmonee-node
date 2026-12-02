@@ -13,6 +13,8 @@ import (
 
 const maxMaterialBytes = 256 << 10
 
+var ErrInvalidMaterial = errors.New("invalid certificate material")
+
 // Store owns the private certificate directory used by one agent instance.
 type Store struct {
 	root string
@@ -45,25 +47,25 @@ func Open(root string) (*Store, error) {
 // Put validates the pair before making either path available to the runtime.
 func (s *Store) Put(certificatePEM, privateKeyPEM []byte) (string, string, error) {
 	if len(certificatePEM) == 0 || len(privateKeyPEM) == 0 || len(certificatePEM) > maxMaterialBytes || len(privateKeyPEM) > maxMaterialBytes {
-		return "", "", errors.New("certificate and private key must be between 1 and 262144 bytes")
+		return "", "", invalidMaterial("certificate and private key must be between 1 and 262144 bytes")
 	}
 	pair, err := tls.X509KeyPair(certificatePEM, privateKeyPEM)
 	if err != nil {
-		return "", "", errors.New("certificate and private key do not form a valid pair")
+		return "", "", invalidMaterial("certificate and private key do not form a valid pair")
 	}
 	if len(pair.Certificate) == 0 {
-		return "", "", errors.New("certificate chain has no leaf")
+		return "", "", invalidMaterial("certificate chain has no leaf")
 	}
 	leaf, err := x509.ParseCertificate(pair.Certificate[0])
 	if err != nil {
-		return "", "", errors.New("leaf certificate cannot be parsed")
+		return "", "", invalidMaterial("leaf certificate cannot be parsed")
 	}
 	now := time.Now()
 	if now.Before(leaf.NotBefore) {
-		return "", "", errors.New("certificate is not yet valid")
+		return "", "", invalidMaterial("certificate is not yet valid")
 	}
 	if !now.Before(leaf.NotAfter) {
-		return "", "", errors.New("certificate has expired")
+		return "", "", invalidMaterial("certificate has expired")
 	}
 
 	certificatePath := filepath.Join(s.root, "cert-"+digest(certificatePEM)+".pem")
@@ -75,6 +77,10 @@ func (s *Store) Put(certificatePEM, privateKeyPEM []byte) (string, string, error
 		return "", "", err
 	}
 	return certificatePath, privateKeyPath, nil
+}
+
+func invalidMaterial(reason string) error {
+	return fmt.Errorf("%w: %s", ErrInvalidMaterial, reason)
 }
 
 func digest(contents []byte) string {

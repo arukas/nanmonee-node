@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"nanmonee/node/internal/certstore"
 	"nanmonee/node/internal/panel"
 	"nanmonee/node/internal/probe"
 	noderuntime "nanmonee/node/internal/runtime"
@@ -60,6 +61,7 @@ type Worker struct {
 	client  *panel.Client
 	runtime *noderuntime.Runtime
 	spool   *traffic.Spool
+	certs   *certstore.Store
 
 	pullInterval   time.Duration
 	pushInterval   time.Duration
@@ -93,21 +95,23 @@ type Worker struct {
 
 // Options configures a Worker.
 type Options struct {
-	Client  *panel.Client
-	Runtime *noderuntime.Runtime
-	Spool   *traffic.Spool
+	Client       *panel.Client
+	Runtime      *noderuntime.Runtime
+	Spool        *traffic.Spool
+	Certificates *certstore.Store
 }
 
 // New validates the wiring. All three collaborators are required: the worker is
 // the only writer, so it must own both the runtime and the spool.
 func New(options Options) (*Worker, error) {
-	if options.Client == nil || options.Runtime == nil || options.Spool == nil {
-		return nil, errors.New("the panel worker requires a client, a runtime, and a traffic spool")
+	if options.Client == nil || options.Runtime == nil || options.Spool == nil || options.Certificates == nil {
+		return nil, errors.New("the panel worker requires a client, a runtime, a traffic spool, and a certificate store")
 	}
 	return &Worker{
 		client:         options.Client,
 		runtime:        options.Runtime,
 		spool:          options.Spool,
+		certs:          options.Certificates,
 		pullInterval:   DefaultPullInterval,
 		pushInterval:   DefaultPushInterval,
 		sampleInterval: DefaultSampleInterval,
@@ -293,6 +297,9 @@ func (w *Worker) pullConfig(ctx context.Context, initial bool) error {
 	if err != nil {
 		return err
 	}
+	if err := w.materializeCertificates(&config, snapshot.Config); err != nil {
+		return err
+	}
 	config.OutboundRules = snapshot.OutboundRules
 	config.WarpPort = snapshot.WarpPort
 	w.mu.Lock()
@@ -300,6 +307,41 @@ func (w *Worker) pullConfig(ctx context.Context, initial bool) error {
 	w.pendingConfig = config
 	w.hasConfig = true
 	w.mu.Unlock()
+	return nil
+}
+
+func (w *Worker) materializeCertificates(config *noderuntime.Config, document panel.InboundConfig) error {
+	var certificatePEM, privateKeyPEM string
+	switch config.Protocol {
+	case noderuntime.ProtocolVless:
+		return nil
+	case noderuntime.ProtocolHysteria2:
+		certificatePEM, privateKeyPEM = document.Hysteria2.CertificatePEM, document.Hysteria2.PrivateKeyPEM
+	case noderuntime.ProtocolAnytls:
+		certificatePEM, privateKeyPEM = document.Anytls.CertificatePEM, document.Anytls.PrivateKeyPEM
+	case noderuntime.ProtocolTuic:
+		certificatePEM, privateKeyPEM = document.Tuic.CertificatePEM, document.Tuic.PrivateKeyPEM
+	default:
+		return fmt.Errorf("%w: unknown certificate protocol %q", panel.ErrIncompatible, config.Protocol)
+	}
+	if certificatePEM == "" {
+		return nil
+	}
+	certificatePath, privateKeyPath, err := w.certs.Put([]byte(certificatePEM), []byte(privateKeyPEM))
+	if err != nil {
+		if errors.Is(err, certstore.ErrInvalidMaterial) {
+			return fmt.Errorf("%w: %v", panel.ErrIncompatible, err)
+		}
+		return fmt.Errorf("%w: store managed certificate: %v", panel.ErrTransient, err)
+	}
+	switch config.Protocol {
+	case noderuntime.ProtocolHysteria2:
+		config.Hysteria2.CertificatePath, config.Hysteria2.PrivateKeyPath = certificatePath, privateKeyPath
+	case noderuntime.ProtocolAnytls:
+		config.Anytls.CertificatePath, config.Anytls.PrivateKeyPath = certificatePath, privateKeyPath
+	case noderuntime.ProtocolTuic:
+		config.Tuic.CertificatePath, config.Tuic.PrivateKeyPath = certificatePath, privateKeyPath
+	}
 	return nil
 }
 

@@ -7,9 +7,11 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"nanmonee/node/internal/certstore"
 	"nanmonee/node/internal/config"
 	"nanmonee/node/internal/control"
 	"nanmonee/node/internal/panel"
@@ -69,7 +71,13 @@ func runPanelOwned(startup config.Config) {
 		_ = runtime.Close()
 		log.Fatal(err)
 	}
-	engine, err := worker.New(worker.Options{Client: client, Runtime: runtime, Spool: spool})
+	certificates, err := certstore.Open(filepath.Join(startup.DataDir, "nanmonee-certs-v1"))
+	if err != nil {
+		_ = spool.Close()
+		_ = runtime.Close()
+		log.Fatal(err)
+	}
+	engine, err := worker.New(worker.Options{Client: client, Runtime: runtime, Spool: spool, Certificates: certificates})
 	if err != nil {
 		_ = spool.Close()
 		_ = runtime.Close()

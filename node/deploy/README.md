@@ -61,7 +61,10 @@ systemd 单元的唯一源码仍留在面板仓的 `resources/deploy/nanmonee-no
 
 ## 证书（Hysteria2 / AnyTLS / TUIC）
 
-证书路径由面板快照下发，内核以 `nanmonee-node` 用户读取。推荐：
+证书路径由面板快照下发，内核以 `nanmonee-node` 用户读取。面板支持两种模式：
+
+- **面板托管证书**：节点配置选择证书后，config 请求声明 `X-Nanmonee-Managed-Cert: nanmonee-managed-cert-v1`，面板在 managed 响应中下发 PEM。Agent 先校验证书有效期及密钥匹配，再原子写入 `<StateDirectory>/nanmonee-certs-v1/`；目录为 `0700`、证书和私钥均为 `0600`，只有当前实例用户可读写。内容变化产生新路径，现有 runtime 会重建监听加载新证书；仅成员更新仍走热更新。材料无效会拒绝接入，磁盘故障保留旧配置并在后续轮询重试。旧内容寻址文件暂时保留，便于失败恢复；不得在运行中手工替换其中文件。
+- **节点文件路径（兼容模式）**：继续在面板填写绝对路径，签发、续期和 reload 由节点服务器自行负责。推荐权限：
 
 ```sh
 install -d -m 0750 -o root -g nanmonee-node /etc/nanmonee-node/tls
