@@ -2,15 +2,26 @@ package worker
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"nanmonee/node/internal/certstore"
 	"nanmonee/node/internal/panel"
 	noderuntime "nanmonee/node/internal/runtime"
 	"nanmonee/node/internal/traffic"
@@ -119,13 +130,18 @@ func repeat(value string, count int) string {
 
 func newTestWorker(t *testing.T, server *httptest.Server) (*Worker, *traffic.Spool) {
 	t.Helper()
+	return newProtocolTestWorker(t, server, noderuntime.ProtocolVless)
+}
+
+func newProtocolTestWorker(t *testing.T, server *httptest.Server, protocol string) (*Worker, *traffic.Spool) {
+	t.Helper()
 	client, err := panel.NewClient(panel.Options{
-		URL: server.URL, Token: testToken, NodeID: 7, NodeType: "vless", HTTPClient: server.Client(),
+		URL: server.URL, Token: testToken, NodeID: 7, NodeType: protocol, HTTPClient: server.Client(),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	engineRuntime, err := noderuntime.NewPanelOwned(noderuntime.ProtocolVless)
+	engineRuntime, err := noderuntime.NewPanelOwned(protocol)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,11 +151,200 @@ func newTestWorker(t *testing.T, server *httptest.Server) (*Worker, *traffic.Spo
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = spool.Close() })
-	engine, err := New(Options{Client: client, Runtime: engineRuntime, Spool: spool})
+	certificates, err := certstore.Open(filepath.Join(t.TempDir(), "certs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	engine, err := New(Options{Client: client, Runtime: engineRuntime, Spool: spool, Certificates: certificates})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return engine, spool
+}
+
+func TestManagedCertificatesPersistAndRenewAcrossAllTLSProtocols(t *testing.T) {
+	for _, protocol := range []string{noderuntime.ProtocolHysteria2, noderuntime.ProtocolAnytls, noderuntime.ProtocolTuic} {
+		t.Run(protocol, func(t *testing.T) {
+			fake, server := newFakePanel(t)
+			engine, _ := newProtocolTestWorker(t, server, protocol)
+			certificate, key := workerCertificate(t)
+			fake.configBody = managedDocument(t, protocol, unusedWorkerPort(t, protocol), certificate, key, 1)
+			fake.configETag = `"managed-1"`
+			ctx := context.Background()
+			if err := engine.sync(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+			certificatePath, keyPath := currentCertificatePaths(t, engine)
+			assertWorkerFile(t, certificatePath, certificate)
+			assertWorkerFile(t, keyPath, key)
+			initialDigest := engine.runtime.Status().ConfigSHA256
+
+			fake.usersBody = `{"users":[{"id":12,"uuid":"22222222-2222-4222-8222-222222222222"}]}`
+			fake.usersETag = `"users-2"`
+			if err := engine.sync(ctx, false); err != nil {
+				t.Fatal(err)
+			}
+			afterUserPath, _ := currentCertificatePaths(t, engine)
+			if afterUserPath != certificatePath || engine.runtime.Status().ConfigSHA256 != initialDigest {
+				t.Fatal("a user-only update rebuilt the TLS listener")
+			}
+
+			newCertificate, newKey := workerCertificate(t)
+			fake.configBody = managedDocument(t, protocol, currentConfigPort(t, engine), newCertificate, newKey, 2)
+			fake.configETag = `"managed-2"`
+			if err := engine.sync(ctx, false); err != nil {
+				t.Fatal(err)
+			}
+			newCertificatePath, newKeyPath := currentCertificatePaths(t, engine)
+			if newCertificatePath == certificatePath || newKeyPath == keyPath || engine.runtime.Status().ConfigSHA256 == initialDigest {
+				t.Fatal("certificate renewal did not change the runtime configuration")
+			}
+			assertWorkerFile(t, newCertificatePath, newCertificate)
+			assertWorkerFile(t, newKeyPath, newKey)
+		})
+	}
+}
+
+func TestManagedCertificateFailuresKeepTheLastAcceptedConfigAndETag(t *testing.T) {
+	fake, server := newFakePanel(t)
+	engine, _ := newProtocolTestWorker(t, server, noderuntime.ProtocolAnytls)
+	certificate, key := workerCertificate(t)
+	port := unusedWorkerPort(t, noderuntime.ProtocolAnytls)
+	fake.configBody = managedDocument(t, noderuntime.ProtocolAnytls, port, certificate, key, 1)
+	fake.configETag = `"managed-1"`
+	if err := engine.sync(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	certificatePath, _ := currentCertificatePaths(t, engine)
+	initialDigest := engine.runtime.Status().ConfigSHA256
+
+	fake.configBody = managedDocument(t, noderuntime.ProtocolAnytls, port, []byte("bad certificate"), []byte("bad key"), 2)
+	fake.configETag = `"managed-2"`
+	if err := engine.sync(context.Background(), false); err == nil {
+		t.Fatal("an invalid certificate pair was accepted")
+	}
+	assertManagedConfigUnchanged(t, engine, certificatePath, initialDigest, `"managed-1"`)
+
+	newCertificate, newKey := workerCertificate(t)
+	fake.configBody = managedDocument(t, noderuntime.ProtocolAnytls, port, newCertificate, newKey, 2)
+	root := filepath.Dir(certificatePath)
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.sync(context.Background(), false); err == nil {
+		t.Fatal("a certificate persistence failure was accepted")
+	}
+	assertManagedConfigUnchanged(t, engine, certificatePath, initialDigest, `"managed-1"`)
+}
+
+func managedDocument(t *testing.T, protocol string, port uint32, certificate, key []byte, revision int) string {
+	t.Helper()
+	document, err := json.Marshal(map[string]any{
+		"protocol": protocol, "version": 2, "listen_ip": "127.0.0.1", "server_port": port,
+		"server_name": "node.example.com", "tls_settings": map[string]any{"server_name": "node.example.com"},
+		"cert_config": map[string]any{
+			"cert_mode": "managed", "certificate_id": 8, "revision": revision,
+			"certificate_pem": string(certificate), "private_key_pem": string(key),
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(document)
+}
+
+func workerCertificate(t *testing.T) (certificatePEM, keyPEM []byte) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "node.example.com"},
+		DNSNames: []string{"node.example.com"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &template, &template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+}
+
+func unusedWorkerPort(t *testing.T, protocol string) uint32 {
+	t.Helper()
+	if protocol == noderuntime.ProtocolAnytls {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		return uint32(listener.Addr().(*net.TCPAddr).Port)
+	}
+	listener, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	return uint32(listener.LocalAddr().(*net.UDPAddr).Port)
+}
+
+func currentCertificatePaths(t *testing.T, engine *Worker) (string, string) {
+	t.Helper()
+	config := engine.pendingConfig
+	switch config.Protocol {
+	case noderuntime.ProtocolHysteria2:
+		return config.Hysteria2.CertificatePath, config.Hysteria2.PrivateKeyPath
+	case noderuntime.ProtocolAnytls:
+		return config.Anytls.CertificatePath, config.Anytls.PrivateKeyPath
+	case noderuntime.ProtocolTuic:
+		return config.Tuic.CertificatePath, config.Tuic.PrivateKeyPath
+	default:
+		t.Fatalf("protocol %s has no certificate paths", config.Protocol)
+		return "", ""
+	}
+}
+
+func currentConfigPort(t *testing.T, engine *Worker) uint32 {
+	t.Helper()
+	config := engine.pendingConfig
+	switch config.Protocol {
+	case noderuntime.ProtocolHysteria2:
+		return config.Hysteria2.Port
+	case noderuntime.ProtocolAnytls:
+		return config.Anytls.Port
+	case noderuntime.ProtocolTuic:
+		return config.Tuic.Port
+	default:
+		t.Fatalf("protocol %s has no listener port", config.Protocol)
+		return 0
+	}
+}
+
+func assertManagedConfigUnchanged(t *testing.T, engine *Worker, certificatePath, digest, etag string) {
+	t.Helper()
+	currentPath, _ := currentCertificatePaths(t, engine)
+	if currentPath != certificatePath || engine.runtime.Status().ConfigSHA256 != digest || engine.configETag != etag {
+		t.Fatal("failed certificate update advanced the accepted configuration")
+	}
+}
+
+func assertWorkerFile(t *testing.T, path string, expected []byte) {
+	t.Helper()
+	contents, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != string(expected) {
+		t.Fatal("stored certificate material differs")
+	}
 }
 
 func TestWorkerAppliesTheFirstSnapshotAndKeepsExternalWritesShut(t *testing.T) {
