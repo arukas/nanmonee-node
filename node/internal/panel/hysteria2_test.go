@@ -87,6 +87,9 @@ func TestHysteria2ConfigIsParsedAndHotUpdatable(t *testing.T) {
 		if r.Header.Get("X-Nanmonee-Hysteria2-Obfs") != "salamander" {
 			t.Error("Hysteria2 obfuscation capability missing")
 		}
+		if r.Header.Get("X-Nanmonee-Managed-Cert") != ManagedCertificateProtocol {
+			t.Error("managed certificate capability missing")
+		}
 		w.Header().Set("ETag", `"hy2"`)
 		_, _ = w.Write([]byte(`{"obfs_password":"fixture-salamander",` + document[1:]))
 	}))
@@ -109,6 +112,61 @@ func TestHysteria2ConfigIsParsedAndHotUpdatable(t *testing.T) {
 	}
 	if snapshot.ETag != `"hy2"` || client.Protocol() != "hysteria2" || client.NodeType() != "hysteria2" {
 		t.Fatalf("unexpected identity: %+v", snapshot)
+	}
+}
+
+func TestHysteria2ManagedCertificateConfig(t *testing.T) {
+	certificate := "-----BEGIN CERTIFICATE-----\ncert\n-----END CERTIFICATE-----\n"
+	privateKey := "-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n"
+	document, err := json.Marshal(map[string]any{
+		"protocol": "hysteria2", "version": 2, "listen_ip": "::", "server_port": 51443,
+		"server_name": "node.example.com", "cert_config": map[string]any{
+			"cert_mode": "managed", "certificate_id": 12, "revision": 3,
+			"certificate_pem": certificate, "private_key_pem": privateKey,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertNodeAuth(t, r)
+		if r.Header.Get("X-Nanmonee-Managed-Cert") != ManagedCertificateProtocol {
+			t.Error("managed certificate capability missing")
+		}
+		_, _ = w.Write(document)
+	}))
+	defer server.Close()
+
+	snapshot, err := newHysteriaTestClient(t, server).Config(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := snapshot.Config.Hysteria2
+	if config.CertificatePEM != certificate || config.PrivateKeyPEM != privateKey || config.CertificatePath != "" || config.PrivateKeyPath != "" {
+		t.Fatalf("unexpected managed certificate mapping: %+v", config)
+	}
+}
+
+func TestHysteria2ManagedCertificateRejectsMixedOrIncompleteMaterial(t *testing.T) {
+	valid := `{"protocol":"hysteria2","version":2,"listen_ip":"::","server_port":51443,"server_name":"node.example.com","cert_config":{"cert_mode":"managed","certificate_id":12,"revision":3,"certificate_pem":"cert","private_key_pem":"key"}}`
+	for name, document := range map[string]string{
+		"missing certificate": strings.Replace(valid, `"certificate_pem":"cert",`, "", 1),
+		"missing key":         strings.Replace(valid, `,"private_key_pem":"key"`, "", 1),
+		"missing identity":    strings.Replace(valid, `"certificate_id":12,`, "", 1),
+		"missing revision":    strings.Replace(valid, `"revision":3,`, "", 1),
+		"mixed files":         strings.Replace(valid, `"cert_mode":"managed"`, `"cert_mode":"managed","cert_file":"/etc/cert.pem"`, 1),
+		"oversized material":  strings.Replace(valid, `"certificate_pem":"cert"`, `"certificate_pem":"`+strings.Repeat("a", (256<<10)+1)+`"`, 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(document))
+			}))
+			defer server.Close()
+			_, err := newHysteriaTestClient(t, server).Config(context.Background(), "")
+			if !errors.Is(err, ErrIncompatible) {
+				t.Fatalf("invalid managed material was accepted: %v", err)
+			}
+		})
 	}
 }
 

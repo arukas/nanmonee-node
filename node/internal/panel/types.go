@@ -24,6 +24,8 @@ const (
 	// TUICIdentityProtocol is the capability the panel and this agent must both
 	// confirm before a TUIC node may authenticate QUIC sessions by UUID.
 	TUICIdentityProtocol = "nanmonee-tuic-identity-v1"
+	// ManagedCertificateProtocol permits PEM delivery in the config response.
+	ManagedCertificateProtocol = "nanmonee-managed-cert-v1"
 
 	// NodeTypeVless is the panel node type for a Reality/Vision node.
 	NodeTypeVless = "vless"
@@ -133,6 +135,8 @@ type Hysteria2Config struct {
 	ServerName      string
 	CertificatePath string
 	PrivateKeyPath  string
+	CertificatePEM  string
+	PrivateKeyPEM   string
 	ObfsPassword    string
 }
 
@@ -143,6 +147,8 @@ type AnytlsConfig struct {
 	ServerName      string
 	CertificatePath string
 	PrivateKeyPath  string
+	CertificatePEM  string
+	PrivateKeyPEM   string
 }
 
 // TuicConfig is the TUIC v5 inbound description returned by /api/node/v1/config.
@@ -152,6 +158,8 @@ type TuicConfig struct {
 	ServerName      string
 	CertificatePath string
 	PrivateKeyPath  string
+	CertificatePEM  string
+	PrivateKeyPEM   string
 }
 
 // InboundConfig is the protocol-neutral shape the worker applies. Protocol uses
@@ -221,11 +229,24 @@ type configResponse struct {
 		PrivateKey string          `json:"private_key"`
 		ShortID    json.RawMessage `json:"short_id"`
 	} `json:"tls_settings"`
-	CertConfig struct {
-		CertMode string `json:"cert_mode"`
-		CertFile string `json:"cert_file"`
-		KeyFile  string `json:"key_file"`
-	} `json:"cert_config"`
+	CertConfig certificateConfig `json:"cert_config"`
+}
+
+type certificateConfig struct {
+	CertMode       string `json:"cert_mode"`
+	CertFile       string `json:"cert_file"`
+	KeyFile        string `json:"key_file"`
+	CertificateID  int64  `json:"certificate_id"`
+	Revision       int64  `json:"revision"`
+	CertificatePEM string `json:"certificate_pem"`
+	PrivateKeyPEM  string `json:"private_key_pem"`
+}
+
+type certificateMaterial struct {
+	certificatePath string
+	privateKeyPath  string
+	certificatePEM  string
+	privateKeyPEM   string
 }
 
 // userResponse mirrors the panel's /api/node/v1/users document.
