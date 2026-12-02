@@ -20,7 +20,7 @@
 
 | 项目 | 固定值 |
 | --- | --- |
-| agent 版本（握手与 `User-Agent` 上报） | `0.15.0` |
+| agent 版本（握手与 `User-Agent` 上报） | `0.16.0` |
 | 控制面 API | `nanmonee-node-v1`，端点 `/api/node/v1/{handshake,config,users,report}` |
 | 内核 | sing-box `v1.14.4`（提交 `c005f35300ce76427dc285481ec5695f5b179cd2`）加本仓四份补丁 |
 | QUIC 栈 | sing-quic 提交 `7e0a5869a5f49ed0a685143345dfda0448bbc708` 加两份补丁 |
@@ -29,7 +29,7 @@
 | 协议 | VLESS（Reality + `xtls-rprx-vision`）、Hysteria2、AnyTLS、TUIC v5 |
 | 平台 | `linux/amd64`、`CGO_ENABLED=0`、`-trimpath`、`-buildvcs=false` |
 
-兼容的面板版本：本仓源码与面板 `arukas/nanmonee` 的 `823ca5b4958458ce6dac056b08347bce58bb3e25` 快照一致，该面板提交是拆分基线。面板侧 `NodeApi` 握手会要求 Go agent 上报可解析的 `node_backend_version`，TUIC 节点最低 `0.7.0`；`0.15.0` 满足全部门禁，并新增 managed TLS 能力。分开维护后，面板每次改动 `/api/node/v1` 的请求或响应形状都必须与本仓同步升版并重新联调，联调结果另外记录所用面板提交。N10 的 managed 证书首发/续期联调使用面板提交 `ee96027583d1b3669b2fce7987fbad69096e544d`，Release 构建清单也记录该提交。
+兼容的面板版本：本仓源码与面板 `arukas/nanmonee` 的 `823ca5b4958458ce6dac056b08347bce58bb3e25` 快照一致，该面板提交是拆分基线。面板侧 `NodeApi` 握手会要求 Go agent 上报可解析的 `node_backend_version`，TUIC 节点最低 `0.7.0`；`0.16.0` 满足全部门禁，包含 managed TLS 能力，并以 `X-Nanmonee-Warp-Protocol: nanmonee-warp-v1` 声明内置 sing-box 用户态 WireGuard WARP 与自定义路由规则能力。分开维护后，面板每次改动 `/api/node/v1` 的请求或响应形状都必须与本仓同步升版并重新联调，联调结果另外记录所用面板提交。N10 的 managed 证书首发/续期联调使用面板提交 `ee96027583d1b3669b2fce7987fbad69096e544d`；`0.16.0` 内置 WARP 与自定义路由规则联调对应面板提交 `6f5e93f6fec51a4f211099920921f03c3dbb4b56`。
 
 ## 构建
 
@@ -40,19 +40,13 @@ cd node
 rtk ./scripts/build.sh
 ```
 
-脚本会依次：克隆或复用 `.cache/` 下的四份上游源码树、核对完整提交、按固定顺序应用补丁、拒绝额外改动并按 `patched-files.sha256` 校验每个被改文件的内容，然后用镜像 `golang@sha256:eb36c1664dd974cde625f736e02c204383deebe03977365caaec5bf49f794348` 以 `with_quic with_utls` 标签构建：
+脚本会依次：克隆或复用 `.cache/` 下的四份上游源码树、核对完整提交、按固定顺序应用补丁、拒绝额外改动并按 `patched-files.sha256` 校验每个被改文件的内容，然后用镜像 `golang@sha256:eb36c1664dd974cde625f736e02c204383deebe03977365caaec5bf49f794348` 以 `with_quic with_utls with_wireguard with_gvisor` 标签构建：
 
 - `.build/nanmonee-node`
 - `.build/nanmonee-nodectl`
+- `.build/nanmonee-node-updater`
 
-`.cache/` 与 `.build/` 都是派生目录，不入库。本仓检出的两个产物 SHA-256 为：
-
-```text
-5b1afaa6a6f23b07ba44230e744ad0e401762e73443d8aed6816f9f5cc4f8417  nanmonee-node
-e0bb1c776d835a409eeafa6ae9a2809cc84f4e001956813d19d237ee060c7676  nanmonee-nodectl
-```
-
-这些摘要对应 agent `0.15.0` 和四套固定源码补丁；连续两次完整构建应分别一致。
+`.cache/` 与 `.build/` 都是派生目录，不入库。正式产物摘要由当次 CI 的 `SHA256SUMS` 与 `build-manifest.json` 记录；同一源码的连续两次完整构建应保持产物 SHA-256 一致。
 
 生成 proto 与内核测试：
 
@@ -85,8 +79,8 @@ rtk ./scripts/build.sh
 rtk ./scripts/generate-proto.sh
 rtk git diff --exit-code -- api/node/v1
 rtk proxy gofmt -l api cmd internal
-rtk go vet -mod=readonly -tags 'with_quic with_utls' ./...
-rtk go test -mod=readonly -race -count=1 -p=2 -tags 'with_quic with_utls' ./...
+rtk go vet -mod=readonly -tags 'with_quic with_utls with_wireguard with_gvisor' ./...
+rtk go test -mod=readonly -race -count=1 -p=2 -tags 'with_quic with_utls with_wireguard with_gvisor' ./...
 rtk ./scripts/test_kernels.sh
 rtk python3 -m unittest discover -s scripts -p 'test_*.py'
 rtk shasum -a 256 .build/nanmonee-node .build/nanmonee-nodectl

@@ -194,9 +194,10 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 }
 
 func TestConfigParsesRealitySettings(t *testing.T) {
-	const rules = `[{"action":"reject","port":[25]},{"action":"reject","domain_suffix":["google.com"]}]`
+	const rules = `[{"action":"reject","port":[25]},{"action":"route","outbound":"warp","domain_suffix":["google.com"]}]`
+	const warp = `{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","address":["172.16.0.2/32"],"peer_public_key":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=","endpoint_address":"engage.cloudflareclient.com","endpoint_port":2408,"mtu":1280,"workers":1,"persistent_keepalive":25,"ipv6_enabled":false}`
 	document := `{"protocol":"vless","listen_ip":"::","server_port":31470,"network":"tcp","flow":"xtls-rprx-vision",
-		"warp_port":1080,"outbound_rules":` + rules + `,
+		"warp":` + warp + `,"outbound_rules":` + rules + `,
 		"tls_settings":{"server_name":"www.apple.com","dest":"www.apple.com:443","private_key":"` + strings.Repeat("A", 43) + `","short_id":["0123456789abcdef"]}}`
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assertNodeAuth(t, r)
@@ -205,6 +206,9 @@ func TestConfigParsesRealitySettings(t *testing.T) {
 		}
 		if r.Header.Get("X-Nanmonee-Extended-Egress-Protocol") != "nanmonee-egress-v2" {
 			t.Error("missing extended egress capability")
+		}
+		if r.Header.Get("X-Nanmonee-Warp-Protocol") != "nanmonee-warp-v1" {
+			t.Error("missing native WARP capability")
 		}
 		if r.Header.Get("X-Nanmonee-Managed-Cert") != "" {
 			t.Error("VLESS must not advertise managed certificate support")
@@ -224,8 +228,8 @@ func TestConfigParsesRealitySettings(t *testing.T) {
 	if snapshot.Config.Vless.ShortID != "0123456789abcdef" || snapshot.ETag != `"abc"` {
 		t.Fatalf("unexpected short ID or ETag: %+v", snapshot)
 	}
-	if snapshot.OutboundRules != rules || snapshot.WarpPort != 1080 {
-		t.Fatalf("unexpected egress: %s, WARP port %d", snapshot.OutboundRules, snapshot.WarpPort)
+	if snapshot.OutboundRules != rules || snapshot.Warp != warp {
+		t.Fatalf("unexpected egress: %s, WARP %s", snapshot.OutboundRules, snapshot.Warp)
 	}
 }
 

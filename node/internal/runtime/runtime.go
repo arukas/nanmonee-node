@@ -96,7 +96,7 @@ type Config struct {
 	Anytls        AnytlsConfig
 	Tuic          TuicConfig
 	OutboundRules string `json:",omitempty"`
-	WarpPort      uint16 `json:",omitempty"`
+	Warp          string `json:",omitempty"`
 }
 
 // VlessRuntimeConfig wraps a VLESS inbound as a runtime Config.
@@ -596,7 +596,11 @@ func ValidateTUICConfig(config TuicConfig) error {
 }
 
 func validateConfig(config Config) error {
-	if _, err := parseOutboundRules(config.OutboundRules); err != nil {
+	warp, err := parseWarpConfig(config.Warp)
+	if err != nil {
+		return err
+	}
+	if _, err := parseOutboundRules(config.OutboundRules, warp != nil); err != nil {
 		return err
 	}
 	switch config.Protocol {
