@@ -24,9 +24,10 @@ const (
 	maxResponseBytes = 8 << 20
 	// AgentVersion is reported to the panel and to the control plane. It is the
 	// version the updater uses to decide whether this host still needs a release.
-	AgentVersion           = "0.14.1"
-	egressProtocol         = "nanmonee-egress-v1"
-	extendedEgressProtocol = "nanmonee-egress-v2"
+	AgentVersion            = "0.14.1"
+	egressProtocol          = "nanmonee-egress-v1"
+	extendedEgressProtocol  = "nanmonee-egress-v2"
+	maxManagedMaterialBytes = 256 << 10
 )
 
 // Options configures a Client. URL, Token, NodeID and NodeType are required.
@@ -236,6 +237,37 @@ func (c *Client) Config(ctx context.Context, etag string) (ConfigSnapshot, error
 	return ConfigSnapshot{Config: config, OutboundRules: string(document.OutboundRules), WarpPort: document.WarpPort, ETag: response.etag}, nil
 }
 
+func (c certificateConfig) material() (certificateMaterial, error) {
+	switch c.CertMode {
+	case "file":
+		if c.CertificatePEM != "" || c.PrivateKeyPEM != "" || c.CertificateID != 0 || c.Revision != 0 {
+			return certificateMaterial{}, fmt.Errorf("%w: file certificate mode contains managed fields", ErrIncompatible)
+		}
+		for label, path := range map[string]string{"certificate": c.CertFile, "private key": c.KeyFile} {
+			if !filepath.IsAbs(path) {
+				return certificateMaterial{}, fmt.Errorf("%w: the panel returned a relative %s path", ErrIncompatible, label)
+			}
+		}
+		return certificateMaterial{certificatePath: c.CertFile, privateKeyPath: c.KeyFile}, nil
+	case "managed":
+		if c.CertFile != "" || c.KeyFile != "" {
+			return certificateMaterial{}, fmt.Errorf("%w: managed certificate mode contains file paths", ErrIncompatible)
+		}
+		if c.CertificateID <= 0 || c.Revision <= 0 {
+			return certificateMaterial{}, fmt.Errorf("%w: managed certificate identity or revision is missing", ErrIncompatible)
+		}
+		if c.CertificatePEM == "" || c.PrivateKeyPEM == "" {
+			return certificateMaterial{}, fmt.Errorf("%w: managed certificate material is incomplete", ErrIncompatible)
+		}
+		if len(c.CertificatePEM) > maxManagedMaterialBytes || len(c.PrivateKeyPEM) > maxManagedMaterialBytes {
+			return certificateMaterial{}, fmt.Errorf("%w: managed certificate material exceeds the size limit", ErrIncompatible)
+		}
+		return certificateMaterial{certificatePEM: c.CertificatePEM, privateKeyPEM: c.PrivateKeyPEM}, nil
+	default:
+		return certificateMaterial{}, fmt.Errorf("%w: the panel returned certificate mode %q", ErrIncompatible, c.CertMode)
+	}
+}
+
 func (d configResponse) inbound(nodeType string) (InboundConfig, error) {
 	switch nodeType {
 	case NodeTypeHysteria:
@@ -282,20 +314,18 @@ func (d configResponse) hysteria2() (Hysteria2Config, error) {
 	if serverName == "" {
 		return Hysteria2Config{}, fmt.Errorf("%w: the panel returned no TLS server name", ErrIncompatible)
 	}
-	if d.CertConfig.CertMode != "file" {
-		return Hysteria2Config{}, fmt.Errorf("%w: the panel returned certificate mode %q", ErrIncompatible, d.CertConfig.CertMode)
-	}
-	for label, path := range map[string]string{"certificate": d.CertConfig.CertFile, "private key": d.CertConfig.KeyFile} {
-		if !filepath.IsAbs(path) {
-			return Hysteria2Config{}, fmt.Errorf("%w: the panel returned a relative %s path", ErrIncompatible, label)
-		}
+	material, err := d.CertConfig.material()
+	if err != nil {
+		return Hysteria2Config{}, err
 	}
 	return Hysteria2Config{
 		Listen:          d.ListenIP,
 		Port:            d.ServerPort,
 		ServerName:      serverName,
-		CertificatePath: d.CertConfig.CertFile,
-		PrivateKeyPath:  d.CertConfig.KeyFile,
+		CertificatePath: material.certificatePath,
+		PrivateKeyPath:  material.privateKeyPath,
+		CertificatePEM:  material.certificatePEM,
+		PrivateKeyPEM:   material.privateKeyPEM,
 		ObfsPassword:    d.ObfsPassword,
 	}, nil
 }
@@ -329,20 +359,18 @@ func (d configResponse) anytls() (AnytlsConfig, error) {
 	if serverName == "" {
 		return AnytlsConfig{}, fmt.Errorf("%w: the panel returned no TLS server name", ErrIncompatible)
 	}
-	if d.CertConfig.CertMode != "file" {
-		return AnytlsConfig{}, fmt.Errorf("%w: the panel returned certificate mode %q", ErrIncompatible, d.CertConfig.CertMode)
-	}
-	for label, path := range map[string]string{"certificate": d.CertConfig.CertFile, "private key": d.CertConfig.KeyFile} {
-		if !filepath.IsAbs(path) {
-			return AnytlsConfig{}, fmt.Errorf("%w: the panel returned a relative %s path", ErrIncompatible, label)
-		}
+	material, err := d.CertConfig.material()
+	if err != nil {
+		return AnytlsConfig{}, err
 	}
 	return AnytlsConfig{
 		Listen:          d.ListenIP,
 		Port:            d.ServerPort,
 		ServerName:      serverName,
-		CertificatePath: d.CertConfig.CertFile,
-		PrivateKeyPath:  d.CertConfig.KeyFile,
+		CertificatePath: material.certificatePath,
+		PrivateKeyPath:  material.privateKeyPath,
+		CertificatePEM:  material.certificatePEM,
+		PrivateKeyPEM:   material.privateKeyPEM,
 	}, nil
 }
 
@@ -375,20 +403,18 @@ func (d configResponse) tuic() (TuicConfig, error) {
 	if serverName == "" {
 		return TuicConfig{}, fmt.Errorf("%w: the panel returned no TLS server name", ErrIncompatible)
 	}
-	if d.CertConfig.CertMode != "file" {
-		return TuicConfig{}, fmt.Errorf("%w: the panel returned certificate mode %q", ErrIncompatible, d.CertConfig.CertMode)
-	}
-	for label, path := range map[string]string{"certificate": d.CertConfig.CertFile, "private key": d.CertConfig.KeyFile} {
-		if !filepath.IsAbs(path) {
-			return TuicConfig{}, fmt.Errorf("%w: the panel returned a relative %s path", ErrIncompatible, label)
-		}
+	material, err := d.CertConfig.material()
+	if err != nil {
+		return TuicConfig{}, err
 	}
 	return TuicConfig{
 		Listen:          d.ListenIP,
 		Port:            d.ServerPort,
 		ServerName:      serverName,
-		CertificatePath: d.CertConfig.CertFile,
-		PrivateKeyPath:  d.CertConfig.KeyFile,
+		CertificatePath: material.certificatePath,
+		PrivateKeyPath:  material.privateKeyPath,
+		CertificatePEM:  material.certificatePEM,
+		PrivateKeyPEM:   material.privateKeyPEM,
 	}, nil
 }
 
@@ -398,6 +424,9 @@ func (d configResponse) vless() (VlessConfig, error) {
 	}
 	if d.Protocol != "vless" {
 		return VlessConfig{}, fmt.Errorf("%w: the panel offered protocol %q", ErrIncompatible, d.Protocol)
+	}
+	if d.CertConfig != (certificateConfig{}) {
+		return VlessConfig{}, fmt.Errorf("%w: VLESS Reality does not accept a certificate configuration", ErrIncompatible)
 	}
 	if d.Network != "" && d.Network != "tcp" {
 		return VlessConfig{}, fmt.Errorf("%w: the panel offered transport %q", ErrIncompatible, d.Network)
@@ -619,6 +648,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if path == "/api/node/v1/config" {
 		request.Header.Set("X-Nanmonee-Egress-Protocol", egressProtocol)
 		request.Header.Set("X-Nanmonee-Extended-Egress-Protocol", extendedEgressProtocol)
+		if c.nodeType != NodeTypeVless {
+			request.Header.Set("X-Nanmonee-Managed-Cert", ManagedCertificateProtocol)
+		}
 		if c.nodeType == NodeTypeHysteria {
 			request.Header.Set("X-Nanmonee-Hysteria2-Obfs", "salamander")
 		}

@@ -206,6 +206,9 @@ func TestConfigParsesRealitySettings(t *testing.T) {
 		if r.Header.Get("X-Nanmonee-Extended-Egress-Protocol") != "nanmonee-egress-v2" {
 			t.Error("missing extended egress capability")
 		}
+		if r.Header.Get("X-Nanmonee-Managed-Cert") != "" {
+			t.Error("VLESS must not advertise managed certificate support")
+		}
 		w.Header().Set("ETag", `"abc"`)
 		_, _ = w.Write([]byte(document))
 	}))
@@ -235,6 +238,7 @@ func TestConfigRejectsUnsupportedShapes(t *testing.T) {
 		"empty shortID": `{"protocol":"vless","network":"tcp","flow":"xtls-rprx-vision","server_port":443,"tls_settings":{"server_name":"a","dest":"a:443","private_key":"k","short_id":[]}}`,
 		"zero port":     `{"protocol":"vless","network":"tcp","flow":"xtls-rprx-vision","server_port":0,"tls_settings":{"server_name":"a","dest":"a:443","private_key":"k","short_id":"s"}}`,
 		"no key":        `{"protocol":"vless","network":"tcp","flow":"xtls-rprx-vision","server_port":443,"tls_settings":{"server_name":"a","dest":"a:443","short_id":"s"}}`,
+		"managed cert":  `{"protocol":"vless","network":"tcp","flow":"xtls-rprx-vision","server_port":443,"tls_settings":{"server_name":"www.apple.com","dest":"www.apple.com:443","private_key":"` + strings.Repeat("A", 43) + `","short_id":["0123456789abcdef"]},"cert_config":{"cert_mode":"managed","certificate_pem":"cert","private_key_pem":"key"}}`,
 	} {
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(document))
