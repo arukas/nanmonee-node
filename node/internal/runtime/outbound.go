@@ -21,31 +21,20 @@ import (
 )
 
 type outboundRule struct {
-	Action       string   `json:"action"`
-	Port         []uint16 `json:"port"`
-	Domain       []string `json:"domain"`
-	DomainSuffix []string `json:"domain_suffix"`
-	IPCIDR       []string `json:"ip_cidr"`
-	domainRegex  []string
+	Action        string   `json:"action"`
+	Outbound      string   `json:"outbound,omitempty"`
+	Network       []string `json:"network,omitempty"`
+	Port          []uint16 `json:"port,omitempty"`
+	Domain        []string `json:"domain,omitempty"`
+	DomainSuffix  []string `json:"domain_suffix,omitempty"`
+	DomainKeyword []string `json:"domain_keyword,omitempty"`
+	DomainRegex   []string `json:"domain_regex,omitempty"`
+	IPCIDR        []string `json:"ip_cidr,omitempty"`
 }
 
 var outboundHostname = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-var googleWarpUDP = outboundRule{
-	Action: C.RuleActionTypeReject,
-	Port:   []uint16{443},
-	DomainSuffix: []string{
-		"google.com", "google", "goog", "googleapis.com", "googleapis.cn", "gstatic.com", "gstatic.cn",
-		"googleusercontent.com", "googleusercontent.cn", "gmail.com", "googlemail.com", "googlevideo.com",
-		"youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "ggpht.com", "gvt1.com", "gvt2.com",
-		"gvt3.com", "1e100.net", "goo.gl", "g.co", "g.page", "recaptcha.net", "googleadservices.com",
-		"googlesyndication.com", "googletagmanager.com", "googletagservices.com", "google-analytics.com",
-		"doubleclick.net", "googlezip.net", "withgoogle.com", "googleblog.com", "android.com",
-	},
-	domainRegex: []string{`(?i)(^|\.)google\.([a-z]{2,}|(com|co)\.[a-z]{2})\.?$`},
-}
-
-func parseOutboundRules(raw string) ([]outboundRule, error) {
+func parseOutboundRules(raw string, hasWarp bool) ([]outboundRule, error) {
 	if raw == "" {
 		return nil, nil
 	}
@@ -55,14 +44,44 @@ func parseOutboundRules(raw string) ([]outboundRule, error) {
 	if err := decoder.Decode(&rules); err != nil || rules == nil || len(rules) > 128 || decoder.Decode(new(any)) != io.EOF {
 		return nil, fmt.Errorf("%w: outbound rules must be an array of at most 128 rules", ErrInvalidArgument)
 	}
-	for i, rule := range rules {
-		selectors := len(rule.Port) + len(rule.Domain) + len(rule.DomainSuffix)
-		if rule.Action != C.RuleActionTypeReject || selectors+len(rule.IPCIDR) == 0 ||
-			len(rule.Port) > 64 || len(rule.Domain) > 64 || len(rule.DomainSuffix) > 64 || len(rule.IPCIDR) > 64 {
-			return nil, fmt.Errorf("%w: outbound rule %d needs reject and destination matches", ErrInvalidArgument, i+1)
+	for i := range rules {
+		rule := &rules[i]
+		if rule.Action == "" && rule.Outbound != "" {
+			rule.Action = C.RuleActionTypeRoute
 		}
-		if len(rule.IPCIDR) > 0 && selectors > 0 {
-			return nil, fmt.Errorf("%w: outbound rule %d has incompatible destination matches", ErrInvalidArgument, i+1)
+		switch rule.Action {
+		case C.RuleActionTypeReject:
+			if rule.Outbound != "" {
+				return nil, fmt.Errorf("%w: outbound rule %d reject cannot specify outbound", ErrInvalidArgument, i+1)
+			}
+		case C.RuleActionTypeRoute:
+			if rule.Outbound != "warp" && rule.Outbound != "direct" {
+				return nil, fmt.Errorf("%w: outbound rule %d route requires warp or direct outbound", ErrInvalidArgument, i+1)
+			}
+			if rule.Outbound == "warp" && !hasWarp {
+				return nil, fmt.Errorf("%w: outbound rule %d references warp without WARP configuration", ErrInvalidArgument, i+1)
+			}
+		default:
+			return nil, fmt.Errorf("%w: outbound rule %d has unsupported action", ErrInvalidArgument, i+1)
+		}
+
+		domainSelectors := len(rule.Domain) + len(rule.DomainSuffix) + len(rule.DomainKeyword) + len(rule.DomainRegex)
+		totalSelectors := len(rule.Network) + len(rule.Port) + domainSelectors + len(rule.IPCIDR)
+		if totalSelectors == 0 ||
+			len(rule.Network) > 2 || len(rule.Port) > 64 || len(rule.Domain) > 64 ||
+			len(rule.DomainSuffix) > 64 || len(rule.DomainKeyword) > 64 ||
+			len(rule.DomainRegex) > 32 || len(rule.IPCIDR) > 64 {
+			return nil, fmt.Errorf("%w: outbound rule %d needs valid destination matches", ErrInvalidArgument, i+1)
+		}
+		if len(rule.IPCIDR) > 0 && domainSelectors > 0 {
+			return nil, fmt.Errorf("%w: outbound rule %d cannot combine ip_cidr with domain matches", ErrInvalidArgument, i+1)
+		}
+		for j, network := range rule.Network {
+			lower := strings.ToLower(network)
+			if lower != N.NetworkTCP && lower != N.NetworkUDP {
+				return nil, fmt.Errorf("%w: outbound rule %d has an invalid network", ErrInvalidArgument, i+1)
+			}
+			rule.Network[j] = lower
 		}
 		for _, prefix := range rule.IPCIDR {
 			if _, err := netip.ParsePrefix(prefix); err != nil {
@@ -75,65 +94,151 @@ func parseOutboundRules(raw string) ([]outboundRule, error) {
 			}
 		}
 		for _, domains := range [][]string{rule.Domain, rule.DomainSuffix} {
-			for _, domain := range domains {
-				if len(domain) > 253 || strings.Trim(domain, "0123456789.") == "" || !outboundHostname.MatchString(domain) {
+			for j, value := range domains {
+				lower := strings.ToLower(value)
+				if len(lower) > 253 || strings.Trim(lower, "0123456789.") == "" || !outboundHostname.MatchString(lower) {
 					return nil, fmt.Errorf("%w: outbound rule %d has an invalid domain", ErrInvalidArgument, i+1)
 				}
+				domains[j] = lower
+			}
+		}
+		for _, keyword := range rule.DomainKeyword {
+			if keyword == "" || len(keyword) > 128 || hasControlChar(keyword) {
+				return nil, fmt.Errorf("%w: outbound rule %d has an invalid domain_keyword", ErrInvalidArgument, i+1)
+			}
+		}
+		for _, expression := range rule.DomainRegex {
+			if expression == "" || len(expression) > 256 || hasControlChar(expression) {
+				return nil, fmt.Errorf("%w: outbound rule %d has an invalid domain_regex", ErrInvalidArgument, i+1)
+			}
+			if _, err := regexp.Compile(expression); err != nil {
+				return nil, fmt.Errorf("%w: outbound rule %d has an invalid domain_regex", ErrInvalidArgument, i+1)
 			}
 		}
 	}
 	return rules, nil
 }
 
-func outboundRoute(rules []outboundRule, warpPort uint16) *option.RouteOptions {
-	route := &option.RouteOptions{Final: "direct"}
-	var domainRules, ipRules []option.Rule
-	for _, rule := range rules {
-		fields := option.RawDefaultRule{
-			Port: rule.Port, Domain: withRootDot(rule.Domain), DomainSuffix: withRootDot(rule.DomainSuffix),
-			IPCIDR: rule.IPCIDR,
-		}
-		reject := rejectRule(fields)
-		route.Rules = append(route.Rules, reject)
-		if len(rule.Domain)+len(rule.DomainSuffix) > 0 {
-			domainRules = append(domainRules, reject)
-		}
-		if len(rule.IPCIDR) > 0 {
-			ipRules = append(ipRules, reject)
+func hasControlChar(value string) bool {
+	for i := 0; i < len(value); i++ {
+		if value[i] < 0x20 || value[i] == 0x7f {
+			return true
 		}
 	}
-	if len(domainRules) > 0 || warpPort != 0 {
-		// Check the requested destination before sniffing can supply a different domain.
+	return false
+}
+
+func outboundRoute(rules []outboundRule, hasWarp bool) *option.RouteOptions {
+	route := &option.RouteOptions{Final: "direct"}
+	resolveServer := ""
+	if hasWarp {
+		resolveServer = "local"
+		route.DefaultDomainResolver = &option.DomainResolveOptions{Server: "local"}
+	}
+
+	hasDomainRules := false
+	for _, rule := range rules {
+		if len(rule.Domain)+len(rule.DomainSuffix)+len(rule.DomainKeyword)+len(rule.DomainRegex) > 0 {
+			hasDomainRules = true
+			break
+		}
+	}
+
+	// Pass 1: Evaluate leading reject rules (which include all global rules) before
+	// sniffing so spoofed SNI cannot bypass requested-destination rejects and
+	// literal IP CIDR rejects take effect immediately without DNS.
+	leadingRejects := 0
+	for _, rule := range rules {
+		if rule.Action != C.RuleActionTypeReject {
+			break
+		}
+		route.Rules = append(route.Rules, rejectRule(ruleToRawFields(rule)))
+		leadingRejects++
+	}
+
+	// Pass 2: Sniff TLS/HTTP/QUIC hostnames whenever any rule matches domains.
+	if hasDomainRules {
 		route.Rules = append(route.Rules, option.Rule{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
 			RuleAction: option.RuleAction{
 				Action:       C.RuleActionTypeSniff,
 				SniffOptions: option.RouteActionSniff{Sniffer: []string{"tls", "http", "quic"}},
 			},
 		}})
-		route.Rules = append(route.Rules, domainRules...)
 	}
-	if warpPort != 0 {
-		domains := option.RawDefaultRule{
-			DomainSuffix: withRootDot(googleWarpUDP.DomainSuffix), DomainRegex: googleWarpUDP.domainRegex,
+
+	// Pass 3: Evaluate rules in declared order. Leading reject rules with domain
+	// matchers are re-applied after sniffing; direct route rules respect any
+	// preceding IP CIDR reject rules before dialing direct; warp route rules
+	// skip host DNS resolution so WARP traffic resolves inside the WARP tunnel.
+	var precedingIPRejects []option.Rule
+	var unresolvedIPRules []option.Rule
+	for i, rule := range rules {
+		fields := ruleToRawFields(rule)
+		if rule.Action == C.RuleActionTypeReject {
+			compiled := rejectRule(fields)
+			if i >= leadingRejects || (hasDomainRules && hasDomainMatcher(rule)) {
+				route.Rules = append(route.Rules, compiled)
+			}
+			if len(rule.IPCIDR) > 0 {
+				precedingIPRejects = append(precedingIPRejects, compiled)
+				unresolvedIPRules = append(unresolvedIPRules, compiled)
+			}
+			continue
 		}
-		domains.Network = []string{N.NetworkUDP}
-		domains.Port = googleWarpUDP.Port
-		route.Rules = append(route.Rules, rejectRule(domains))
-		domains.Network = []string{N.NetworkTCP}
-		domains.Port = nil
-		route.Rules = append(route.Rules, option.Rule{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
-			RawDefaultRule: domains,
-			RuleAction:     option.RuleAction{Action: C.RuleActionTypeRoute, RouteOptions: option.RouteActionOptions{Outbound: "warp"}},
-		}})
+		if rule.Outbound == "direct" && len(precedingIPRejects) > 0 && len(rule.IPCIDR) == 0 {
+			route.Rules = append(route.Rules, option.Rule{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
+				RawDefaultRule: fields,
+				RuleAction: option.RuleAction{
+					Action:         C.RuleActionTypeResolve,
+					ResolveOptions: option.RouteActionResolve{Server: resolveServer},
+				},
+			}})
+			route.Rules = append(route.Rules, precedingIPRejects...)
+		}
+		compiled := routeRule(fields, rule.Outbound)
+		route.Rules = append(route.Rules, compiled)
+		if len(rule.IPCIDR) > 0 {
+			unresolvedIPRules = append(unresolvedIPRules, compiled)
+		}
 	}
-	if len(ipRules) > 0 {
-		// Check resolved destinations before direct dialing can reach an internal address.
+
+	// Pass 4: Check resolved destinations against IP CIDR rules before falling through to direct.
+	if len(unresolvedIPRules) > 0 {
 		route.Rules = append(route.Rules, option.Rule{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
-			RuleAction: option.RuleAction{Action: C.RuleActionTypeResolve},
+			RuleAction: option.RuleAction{
+				Action:         C.RuleActionTypeResolve,
+				ResolveOptions: option.RouteActionResolve{Server: resolveServer},
+			},
 		}})
-		route.Rules = append(route.Rules, ipRules...)
+		route.Rules = append(route.Rules, unresolvedIPRules...)
 	}
 	return route
+}
+
+func hasDomainMatcher(rule outboundRule) bool {
+	return len(rule.Domain)+len(rule.DomainSuffix)+len(rule.DomainKeyword)+len(rule.DomainRegex) > 0
+}
+
+func ruleToRawFields(rule outboundRule) option.RawDefaultRule {
+	return option.RawDefaultRule{
+		Network:       rule.Network,
+		Port:          rule.Port,
+		Domain:        withRootDot(rule.Domain),
+		DomainSuffix:  withRootDot(rule.DomainSuffix),
+		DomainKeyword: rule.DomainKeyword,
+		DomainRegex:   rule.DomainRegex,
+		IPCIDR:        rule.IPCIDR,
+	}
+}
+
+func routeRule(fields option.RawDefaultRule, outbound string) option.Rule {
+	return option.Rule{Type: C.RuleTypeDefault, DefaultOptions: option.DefaultRule{
+		RawDefaultRule: fields,
+		RuleAction: option.RuleAction{
+			Action:       C.RuleActionTypeRoute,
+			RouteOptions: option.RouteActionOptions{Outbound: outbound},
+		},
+	}}
 }
 
 func rejectRule(fields option.RawDefaultRule) option.Rule {
@@ -148,8 +253,8 @@ func rejectRule(fields option.RawDefaultRule) option.Rule {
 
 func withRootDot(domains []string) []string {
 	var matches []string
-	for _, domain := range domains {
-		matches = append(matches, domain, domain+".")
+	for _, value := range domains {
+		matches = append(matches, value, value+".")
 	}
 	return matches
 }
@@ -157,6 +262,7 @@ func withRootDot(domains []string) []string {
 type packetOutboundRule struct {
 	ports    []uint16
 	domains  *domain.Matcher
+	keywords []string
 	prefixes []netip.Prefix
 	regexes  []*regexp.Regexp
 }
@@ -167,24 +273,33 @@ type outboundPacketTracker struct {
 }
 
 func withOutboundPacketRules(tracker adapter.ConnectionTracker, rules []outboundRule) adapter.ConnectionTracker {
-	if len(rules) == 0 {
-		return tracker
-	}
-	filter := &outboundPacketTracker{ConnectionTracker: tracker}
+	var packetRules []packetOutboundRule
 	for _, rule := range rules {
+		if rule.Action != C.RuleActionTypeReject {
+			continue
+		}
+		if len(rule.Network) > 0 && !slices.Contains(rule.Network, N.NetworkUDP) {
+			continue
+		}
 		match := packetOutboundRule{ports: rule.Port}
 		if len(rule.Domain)+len(rule.DomainSuffix) > 0 {
 			match.domains = domain.NewMatcher(rule.Domain, rule.DomainSuffix, false)
 		}
+		for _, keyword := range rule.DomainKeyword {
+			match.keywords = append(match.keywords, strings.ToLower(keyword))
+		}
 		for _, prefix := range rule.IPCIDR {
 			match.prefixes = append(match.prefixes, netip.MustParsePrefix(prefix))
 		}
-		for _, expression := range rule.domainRegex {
+		for _, expression := range rule.DomainRegex {
 			match.regexes = append(match.regexes, regexp.MustCompile(expression))
 		}
-		filter.rules = append(filter.rules, match)
+		packetRules = append(packetRules, match)
 	}
-	return filter
+	if len(packetRules) == 0 {
+		return tracker
+	}
+	return &outboundPacketTracker{ConnectionTracker: tracker, rules: packetRules}
 }
 
 func (t *outboundPacketTracker) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, rule adapter.Rule, outbound adapter.Outbound) N.PacketConn {
@@ -214,10 +329,14 @@ func (c *outboundPacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error)
 		}) {
 			continue
 		}
-		if (rule.domains != nil || len(rule.regexes) > 0) &&
-			!(rule.domains != nil && rule.domains.Match(host)) &&
-			!slices.ContainsFunc(rule.regexes, func(expression *regexp.Regexp) bool { return expression.MatchString(host) }) {
-			continue
+		hasDomainRule := rule.domains != nil || len(rule.keywords) > 0 || len(rule.regexes) > 0
+		if hasDomainRule {
+			matched := (rule.domains != nil && rule.domains.Match(host)) ||
+				slices.ContainsFunc(rule.keywords, func(keyword string) bool { return host != "" && strings.Contains(host, keyword) }) ||
+				slices.ContainsFunc(rule.regexes, func(expression *regexp.Regexp) bool { return host != "" && expression.MatchString(host) })
+			if !matched {
+				continue
+			}
 		}
 		return M.Socksaddr{}, errOutboundPacketRejected
 	}

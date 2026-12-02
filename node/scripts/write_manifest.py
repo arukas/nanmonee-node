@@ -64,7 +64,7 @@ ARTIFACTS = (
     ("node/.build/nanmonee-nodectl", "nanmonee-nodectl"),
     ("node/.build/nanmonee-node-updater", "nanmonee-node-updater"),
 )
-AGENT_VERSION = "0.15.0"
+AGENT_VERSION = "0.16.0"
 TOOLCHAIN = {
     "go": "1.26.8",
     "docker_image": "golang@sha256:eb36c1664dd974cde625f736e02c204383deebe03977365caaec5bf49f794348",
@@ -86,7 +86,7 @@ BUILD = {
     "parallel": 2,
     "trimpath": True,
     "buildvcs": False,
-    "tags": ["with_quic", "with_utls"],
+    "tags": ["with_quic", "with_utls", "with_wireguard", "with_gvisor"],
 }
 DEFINITIONS = {
     "core": {

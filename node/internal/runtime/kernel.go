@@ -53,22 +53,28 @@ type tuicKernel struct {
 }
 
 func newSingBoxKernel(ctx context.Context, config Config, users []kernelUser, tracker *connectionTracker) (kernel, error) {
-	rules, err := parseOutboundRules(config.OutboundRules)
+	warp, err := parseWarpConfig(config.Warp)
 	if err != nil {
 		return nil, err
 	}
-	options := option.Options{
-		Log:       &option.LogOptions{Disabled: true},
-		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
-		Route:     outboundRoute(rules, config.WarpPort),
+	rules, err := parseOutboundRules(config.OutboundRules, warp != nil)
+	if err != nil {
+		return nil, err
 	}
-	if config.WarpPort != 0 {
-		options.Outbounds = append(options.Outbounds, option.Outbound{Type: "socks", Tag: "warp", Options: &option.SOCKSOutboundOptions{
-			ServerOptions: option.ServerOptions{Server: "127.0.0.1", ServerPort: config.WarpPort},
-			Version:       "5",
-			Network:       "tcp",
-		}})
-		rules = append(rules, googleWarpUDP)
+	directOptions := &option.DirectOutboundOptions{}
+	options := option.Options{
+		Log:       &option.LogOptions{Level: "warn"},
+		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: directOptions}},
+		Route:     outboundRoute(rules, warp != nil),
+	}
+	if warp != nil {
+		directOptions.DialerOptions = option.DialerOptions{
+			AbstractDialerOptions: option.AbstractDialerOptions{
+				DomainResolver: &option.DomainResolveOptions{Server: "local"},
+			},
+		}
+		options.DNS = buildWarpDNS(warp)
+		options.Endpoints = []option.Endpoint{buildWarpEndpoint(warp)}
 	}
 	outboundTracker := withOutboundPacketRules(tracker, rules)
 	switch config.Protocol {

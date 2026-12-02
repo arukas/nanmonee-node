@@ -301,7 +301,7 @@ func (w *Worker) pullConfig(ctx context.Context, initial bool) error {
 		return err
 	}
 	config.OutboundRules = snapshot.OutboundRules
-	config.WarpPort = snapshot.WarpPort
+	config.Warp = snapshot.Warp
 	w.mu.Lock()
 	w.configETag = snapshot.ETag
 	w.pendingConfig = config

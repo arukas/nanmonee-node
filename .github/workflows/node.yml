@@ -64,8 +64,8 @@ jobs:
       - name: Vet and test
         working-directory: node
         run: |
-          go vet -mod=readonly -tags 'with_quic with_utls' ./...
-          go test -mod=readonly -race -count=1 -p=2 -tags 'with_quic with_utls' ./...
+          go vet -mod=readonly -tags 'with_quic with_utls with_wireguard with_gvisor' ./...
+          go test -mod=readonly -race -count=1 -p=2 -tags 'with_quic with_utls with_wireguard with_gvisor' ./...
 
       - name: Test the patched kernels
         working-directory: node
@@ -76,7 +76,7 @@ jobs:
 
       - name: Package the artifacts
         env:
-          PANEL_COMMIT: ee96027583d1b3669b2fce7987fbad69096e544d
+          PANEL_COMMIT: 6f5e93f6fec51a4f211099920921f03c3dbb4b56
         run: |
           set -eu
           mkdir -p dist

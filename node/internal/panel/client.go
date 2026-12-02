@@ -24,9 +24,10 @@ const (
 	maxResponseBytes = 8 << 20
 	// AgentVersion is reported to the panel and to the control plane. It is the
 	// version the updater uses to decide whether this host still needs a release.
-	AgentVersion            = "0.15.0"
+	AgentVersion            = "0.16.0"
 	egressProtocol          = "nanmonee-egress-v1"
 	extendedEgressProtocol  = "nanmonee-egress-v2"
+	warpProtocol            = "nanmonee-warp-v1"
 	maxManagedMaterialBytes = 256 << 10
 )
 
@@ -234,7 +235,11 @@ func (c *Client) Config(ctx context.Context, etag string) (ConfigSnapshot, error
 	if err != nil {
 		return ConfigSnapshot{}, err
 	}
-	return ConfigSnapshot{Config: config, OutboundRules: string(document.OutboundRules), WarpPort: document.WarpPort, ETag: response.etag}, nil
+	warp := strings.TrimSpace(string(document.Warp))
+	if warp == "null" {
+		warp = ""
+	}
+	return ConfigSnapshot{Config: config, OutboundRules: string(document.OutboundRules), Warp: warp, ETag: response.etag}, nil
 }
 
 func (c certificateConfig) material() (certificateMaterial, error) {
@@ -648,6 +653,7 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	if path == "/api/node/v1/config" {
 		request.Header.Set("X-Nanmonee-Egress-Protocol", egressProtocol)
 		request.Header.Set("X-Nanmonee-Extended-Egress-Protocol", extendedEgressProtocol)
+		request.Header.Set("X-Nanmonee-Warp-Protocol", warpProtocol)
 		if c.nodeType != NodeTypeVless {
 			request.Header.Set("X-Nanmonee-Managed-Cert", ManagedCertificateProtocol)
 		}

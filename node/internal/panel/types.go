@@ -176,7 +176,7 @@ type InboundConfig struct {
 type ConfigSnapshot struct {
 	Config        InboundConfig
 	OutboundRules string
-	WarpPort      uint16
+	Warp          string
 	ETag          string
 	// NotModified reports that the panel answered 304 for our If-None-Match.
 	NotModified bool
@@ -215,7 +215,7 @@ type batchAck struct {
 type configResponse struct {
 	ObfsPassword  string          `json:"obfs_password"`
 	OutboundRules json.RawMessage `json:"outbound_rules"`
-	WarpPort      uint16          `json:"warp_port"`
+	Warp          json.RawMessage `json:"warp"`
 	Protocol      string          `json:"protocol"`
 	Version       int             `json:"version"`
 	ListenIP      string          `json:"listen_ip"`

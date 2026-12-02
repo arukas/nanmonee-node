@@ -74,6 +74,17 @@ install -m 0440 -o root -g nanmonee-node privkey.pem   /etc/nanmonee-node/tls/pr
 
 `ProtectHome=true` 会隐藏 `/root`，证书不能放在那里。
 
+## 内置 WARP（sing-box WireGuard Endpoint，0.16.0）
+
+Agent `0.16.0` 起内置 sing-box `endpoints` 的 `wireguard` 用户态协议栈（`system: false`，依赖 `with_wireguard with_gvisor` 构建标签），不再依赖宿主机外置 `wireproxy` 或 `warp-svc`：
+
+- 不创建系统 TUN/WireGuard 网卡，不修改宿主机路由表、DNS 或防火墙，继续以非 root 用户 `nanmonee-node` 运行。
+- 完整支持 TCP、UDP、UDP DNS 与 QUIC / HTTP3；默认 `mtu=1280`、`workers=1`、`persistent_keepalive=25`、日志级别 `warn`，支持按节点开关 IPv6。
+- 面板通过 `/api/node/v1/config` 下发加密保存的 WARP 凭据与自定义 `outbound_rules`（需声明 `X-Nanmonee-Warp-Protocol: nanmonee-warp-v1`）。
+- 命中 `warp` 出站的流量在隧道不可用时直接失败，绝不回退至宿主机 `direct`；WARP 流量域名在隧道内通过 `1.1.1.1`（IPv6-only 时 `2606:4700:4700::1111`）解析，避免宿主机 DNS 泄漏；Peer 自身域名与 `direct` 流量使用本机 `local` DNS。
+- **同机多节点注意**：每台 VPS 上不同 `nanmonee-node@<id>.service` 是独立进程，请为每个启用 WARP 的节点分别注册独立的 `wgcf` 账号（不要把同一私钥同时配给同机多个节点进程，避免 WireGuard 会话互相抢占）。
+- 获取 `wgcf-profile.conf`：临时运行 `wgcf register` 与 `wgcf generate`（仅注册/生成时运行，无需常驻），将生成的 `wgcf-profile.conf` 粘贴到面板对应节点编辑页即可。
+
 ## 运维
 
 - 正常停止：`systemctl stop nanmonee-node@12`，进程在 `TimeoutStopSec` 内完成最后采样并尝试清空队列。

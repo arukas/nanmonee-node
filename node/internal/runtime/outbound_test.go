@@ -1,13 +1,14 @@
 package runtime
 
 import (
-	stdbufio "bufio"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,31 +16,81 @@ import (
 	"github.com/sagernet/sing/common/buf"
 	"github.com/sagernet/sing/common/bufio"
 	M "github.com/sagernet/sing/common/metadata"
-	"github.com/sagernet/sing/protocol/socks/socks5"
 )
 
 func TestParseOutboundRulesRejectsInvalidRules(t *testing.T) {
 	for _, raw := range []string{
 		`null`, `{}`, `[null]`, `[{"action":"reject"}]`, `[{"action":"reject","port":[0]}]`,
 		`[{"action":"reject","port":[65536]}]`, `[{"action":"route","port":[25]}]`,
+		`[{"action":"route","outbound":"proxy","port":[25]}]`,
+		`[{"action":"reject","outbound":"warp","port":[25]}]`,
 		`[{"action":"reject","port":[25],"invert":true}]`, `[{"action":"reject","domain_suffix":[".com"]}]`,
-		`[{"action":"reject","ip_cidr":["192.0.2.0/33"]}]`, `[{"action":"reject","ip_cidr":["::1/128"],"port":[25]}]`,
+		`[{"action":"reject","ip_cidr":["192.0.2.0/33"]}]`,
+		`[{"action":"reject","ip_cidr":["::1/128"],"domain_suffix":["google.com"]}]`,
+		`[{"action":"reject","network":["icmp"]}]`,
+		`[{"action":"reject","domain_regex":["[invalid"]}]`,
 	} {
-		if _, err := parseOutboundRules(raw); !errors.Is(err, ErrInvalidArgument) {
+		if _, err := parseOutboundRules(raw, true); !errors.Is(err, ErrInvalidArgument) {
 			t.Errorf("%s: got %v, want invalid argument", raw, err)
+		}
+	}
+	if _, err := parseOutboundRules(`[{"action":"route","outbound":"warp","domain_suffix":["openai.com"]}]`, false); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("warp route without warp config must fail: got %v", err)
+	}
+	rules, err := parseOutboundRules(`[{"outbound":"warp","domain_suffix":["OpenAI.com"],"network":["TCP","udp"]},{"action":"route","outbound":"direct","domain_keyword":["example"]},{"action":"reject","ip_cidr":["127.0.0.0/8"],"port":[80]}]`, true)
+	if err != nil || len(rules) != 3 || rules[0].Action != "route" || rules[0].Outbound != "warp" || rules[0].DomainSuffix[0] != "openai.com" {
+		t.Fatalf("valid extended rules failed: %+v %v", rules, err)
+	}
+}
+
+func TestParseWarpConfigValidationAndIPv6Toggle(t *testing.T) {
+	priv := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("1", 32)))
+	pub := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("2", 32)))
+
+	raw := fmt.Sprintf(`{"private_key":%q,"address":["172.16.0.2/32","2606:4700:110::2/128"],"peer_public_key":%q,"endpoint_address":"162.159.192.1","endpoint_port":2408,"allowed_ips":["0.0.0.0/0","::/0"],"mtu":1280,"workers":1,"persistent_keepalive":25,"reserved":[1,2,3],"ipv6_enabled":false}`, priv, pub)
+	parsed, err := parseWarpConfig(raw)
+	if err != nil {
+		t.Fatalf("valid ipv4-only warp config failed: %v", err)
+	}
+	if len(parsed.addresses) != 1 || !parsed.hasIPv4 || parsed.hasIPv6 || len(parsed.allowedIPs) != 1 || len(parsed.reserved) != 3 {
+		t.Fatalf("unexpected ipv4-only parsed config: %+v", parsed)
+	}
+	rawV6 := strings.Replace(raw, `"ipv6_enabled":false`, `"ipv6_enabled":true`, 1)
+	parsedV6, err := parseWarpConfig(rawV6)
+	if err != nil {
+		t.Fatalf("valid dual-stack warp config failed: %v", err)
+	}
+	if len(parsedV6.addresses) != 2 || !parsedV6.hasIPv4 || !parsedV6.hasIPv6 || len(parsedV6.allowedIPs) != 2 {
+		t.Fatalf("unexpected dual-stack parsed config: %+v", parsedV6)
+	}
+
+	for _, bad := range []string{
+		`not json`,
+		`{"private_key":"bad","address":["172.16.0.2/32"],"peer_public_key":"` + pub + `","endpoint_address":"162.159.192.1","endpoint_port":2408}`,
+		`{"private_key":"` + priv + `","address":["2606:4700:110::2/128"],"peer_public_key":"` + pub + `","endpoint_address":"162.159.192.1","endpoint_port":2408,"ipv6_enabled":false}`,
+		`{"private_key":"` + priv + `","address":["172.16.0.2/32"],"peer_public_key":"` + pub + `","endpoint_address":"162.159.192.1","endpoint_port":2408,"mtu":400}`,
+		`{"private_key":"` + priv + `","address":["172.16.0.2/32"],"peer_public_key":"` + pub + `","endpoint_address":"162.159.192.1","endpoint_port":2408,"reserved":[1,2]}`,
+		`{"private_key":"` + priv + `","address":["172.16.0.2/32"],"peer_public_key":"` + pub + `","endpoint_address":"162.159.192.1","endpoint_port":2408,"workers":99}`,
+	} {
+		if _, err := parseWarpConfig(bad); !errors.Is(err, ErrInvalidArgument) {
+			t.Errorf("bad warp config %s: got %v, want invalid argument", bad, err)
+		} else if strings.Contains(err.Error(), priv) {
+			t.Fatalf("warp error leaked private key: %v", err)
 		}
 	}
 }
 
 func TestOutboundPacketRulesCheckEveryDestinationBeforeAccounting(t *testing.T) {
-	for _, destination := range []string{"192.0.2.10:25", "www.google.com.:443", "127.0.0.1:80"} {
+	for _, destination := range []string{"192.0.2.10:25", "www.google.com.:443", "127.0.0.1:80", "api.openai.com:443"} {
 		t.Run(destination, func(t *testing.T) {
 			tracker := newConnectionTracker()
 			tracker.setAuthorized(map[string]int64{"member": 1})
 			filter := withOutboundPacketRules(tracker, []outboundRule{
-				{Port: []uint16{25}},
-				{DomainSuffix: []string{"google.com"}},
-				{IPCIDR: []string{"127.0.0.0/8"}},
+				{Action: "reject", Port: []uint16{25}},
+				{Action: "reject", DomainSuffix: []string{"google.com"}},
+				{Action: "reject", DomainKeyword: []string{"openai"}},
+				{Action: "reject", IPCIDR: []string{"127.0.0.0/8"}},
+				{Action: "route", Outbound: "warp", DomainSuffix: []string{"example.com"}},
 			})
 			allowed := M.ParseSocksaddr("www.example.com:443")
 			next := bufio.NewCachedPacketConn(&testPacketConn{}, buf.As([]byte("deny")), M.ParseSocksaddr(destination))
@@ -63,41 +114,49 @@ func TestOutboundPacketRulesCheckEveryDestinationBeforeAccounting(t *testing.T) 
 	}
 }
 
-func TestGoogleWarpSOCKSRoutingAndRejectPrecedence(t *testing.T) {
-	service, err := net.Listen("tcp4", "127.0.0.1:0")
+func TestNativeWarpWireGuardRoutingNoFallbackAndRejectPrecedence(t *testing.T) {
+	// Start a local UDP listener acting as a WireGuard peer endpoint so we can
+	// observe real WireGuard handshake initiation packets emitted by sing-box's
+	// userspace (system: false) wireguard endpoint without root or TUN devices.
+	peerConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer service.Close()
-	destinations := make(chan M.Socksaddr, 1)
+	defer peerConn.Close()
+	peerPort := peerConn.LocalAddr().(*net.UDPAddr).Port
+
+	handshakes := make(chan []byte, 4)
 	go func() {
-		conn, err := service.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
-		reader := stdbufio.NewReader(conn)
-		if _, err = socks5.ReadAuthRequest(reader); err != nil {
-			return
-		}
-		if err = socks5.WriteAuthResponse(conn, socks5.AuthResponse{}); err != nil {
-			return
-		}
-		request, err := socks5.ReadRequest(reader)
-		if err != nil || socks5.WriteResponse(conn, socks5.Response{}) != nil {
-			return
-		}
-		destinations <- request.Destination
-		if data, err := reader.ReadByte(); err == nil {
-			_, _ = conn.Write([]byte{data})
+		buf := make([]byte, 2048)
+		for {
+			n, _, err := peerConn.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			pkt := append([]byte(nil), buf[:n]...)
+			select {
+			case handshakes <- pkt:
+			default:
+			}
 		}
 	}()
+
+	priv := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", 32)))
+	pub := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("b", 32)))
+	warpJSON := fmt.Sprintf(
+		`{"private_key":%q,"address":["172.16.0.2/32"],"peer_public_key":%q,"endpoint_address":"127.0.0.1","endpoint_port":%d,"allowed_ips":["0.0.0.0/0"],"mtu":1280,"workers":1,"persistent_keepalive":0,"reserved":[7,8,9],"ipv6_enabled":false}`,
+		priv, pub, peerPort,
+	)
+
 	files := newTestTLSFiles(t)
 	port := freeTCPPort(t)
 	config := AnytlsRuntimeConfig(anytlsTestConfig(t, files, port))
-	config.WarpPort = uint16(service.Addr().(*net.TCPAddr).Port)
-	config.OutboundRules = `[{"action":"reject","port":[25]}]`
+	config.Warp = warpJSON
+	config.OutboundRules = `[
+		{"action":"reject","port":[25]},
+		{"action":"route","outbound":"warp","ip_cidr":["198.51.100.0/24"]},
+		{"action":"route","outbound":"warp","domain_suffix":["warp-only.test"]}
+	]`
 	runtime, err := New(config)
 	if err != nil {
 		t.Fatal(err)
@@ -109,26 +168,60 @@ func TestGoogleWarpSOCKSRoutingAndRejectPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 	client, _ := newAnytlsClient(t, port, files, password)
-	google := M.ParseSocksaddr("www.google.co.jp:443")
-	if got, err := anytlsProxyRoundTrip(t, client, google, []byte("x")); err != nil || string(got) != "x" {
-		t.Fatalf("Google SOCKS round trip: %q %v", got, err)
+
+	// 1. Unmatched TCP and UDP traffic still goes direct cleanly.
+	directTCP, _ := startEchoServer(t)
+	if got, err := anytlsProxyRoundTrip(t, client, directTCP, []byte("ok")); err != nil || string(got) != "ok" {
+		t.Fatalf("unmatched direct TCP round trip: %q %v", got, err)
 	}
-	if got := <-destinations; got != google {
-		t.Fatalf("SOCKS received %v, want %v", got, google)
+	directUDP := startUDPEchoServer(t)
+	if got, err := anytlsUDPRoundTrip(t, client, directUDP, []byte("udp-ok")); err != nil || got != "udp-ok" {
+		t.Fatalf("unmatched direct UDP round trip: %q %v", got, err)
 	}
-	direct, _ := startEchoServer(t)
-	if got, err := anytlsProxyRoundTrip(t, client, direct, []byte("x")); err != nil || string(got) != "x" {
-		t.Fatalf("unmatched direct round trip: %q %v", got, err)
-	}
-	if _, err := anytlsProxyRoundTrip(t, client, M.ParseSocksaddr("www.google.co.jp:25"), []byte("x")); err == nil {
+
+	// 2. Reject rule takes precedence over WARP rule.
+	if _, err := anytlsProxyRoundTrip(t, client, M.ParseSocksaddr("api.warp-only.test:25"), []byte("x")); err == nil {
 		t.Fatal("reject rule must precede WARP")
 	}
-	config.OutboundRules = `[{"action":"reject","ip_cidr":["127.0.0.0/8","::1/128"]}]`
+
+	// 3. UDP traffic matching the WARP rule enters the WireGuard endpoint and
+	// emits a WireGuard Type-1 Handshake Initiation carrying our reserved bytes [7,8,9].
+	udpCtx, cancelUDP := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancelUDP()
+	warpTarget := M.ParseSocksaddr("198.51.100.10:443")
+	pktConn, err := client.CreateProxy(udpCtx, warpTarget)
+	if err == nil {
+		_ = pktConn.SetDeadline(time.Now().Add(400 * time.Millisecond))
+		_, _ = pktConn.Write([]byte("hello-warp"))
+		buf := make([]byte, 16)
+		// Because the peer is a blackhole, WARP must fail/timeout and never silently succeed via direct.
+		if n, readErr := pktConn.Read(buf); readErr == nil && n > 0 {
+			t.Fatalf("blackhole WARP connection unexpectedly succeeded with %d bytes", n)
+		}
+		_ = pktConn.Close()
+	}
+
+	select {
+	case pkt := <-handshakes:
+		// WireGuard Handshake Initiation is 148 bytes, type byte 1 followed by 3 reserved bytes.
+		if len(pkt) != 148 || pkt[0] != 1 || pkt[1] != 7 || pkt[2] != 8 || pkt[3] != 9 {
+			t.Fatalf("unexpected WireGuard packet: len=%d header=%v", len(pkt), pkt[:min(4, len(pkt))])
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("expected sing-box wireguard endpoint to send a WireGuard handshake initiation to the configured peer")
+	}
+
+	// 4. Direct bypass rule still enforces preceding IP CIDR reject rules.
+	config.OutboundRules = `[
+		{"action":"reject","ip_cidr":["127.0.0.0/8","::1/128"]},
+		{"action":"route","outbound":"direct","domain":["localhost"]},
+		{"action":"route","outbound":"warp","network":["tcp","udp"]}
+	]`
 	if _, err = runtime.ApplyPanel(context.Background(), config, users); err != nil {
 		t.Fatal(err)
 	}
 	client, _ = newAnytlsClient(t, port, files, password)
-	for _, target := range []M.Socksaddr{direct, M.ParseSocksaddr(fmt.Sprintf("localhost:%d", direct.Port))} {
+	for _, target := range []M.Socksaddr{directTCP, M.ParseSocksaddr(fmt.Sprintf("localhost:%d", directTCP.Port))} {
 		if _, err := anytlsProxyRoundTrip(t, client, target, []byte("x")); err == nil {
 			t.Fatalf("private address reached through %v", target)
 		}
