@@ -29,7 +29,7 @@
 | 协议 | VLESS（Reality + `xtls-rprx-vision`）、Hysteria2、AnyTLS、TUIC v5 |
 | 平台 | `linux/amd64`、`CGO_ENABLED=0`、`-trimpath`、`-buildvcs=false` |
 
-兼容的面板版本：本仓源码与面板 `arukas/nanmonee` 的 `823ca5b4958458ce6dac056b08347bce58bb3e25` 快照一致，该面板提交是拆分基线。面板侧 `NodeApi` 握手会要求 Go agent 上报可解析的 `node_backend_version`，TUIC 节点最低 `0.7.0`；`0.15.0` 满足全部门禁，并新增 managed TLS 能力。分开维护后，面板每次改动 `/api/node/v1` 的请求或响应形状都必须与本仓同步升版并重新联调，联调结果另外记录所用面板提交。N10 的 managed 证书首发/续期联调使用面板提交 `6f531e833bcc8b4f00d1964e3117f6cdd5926216`，Release 构建清单也记录该提交。
+兼容的面板版本：本仓源码与面板 `arukas/nanmonee` 的 `823ca5b4958458ce6dac056b08347bce58bb3e25` 快照一致，该面板提交是拆分基线。面板侧 `NodeApi` 握手会要求 Go agent 上报可解析的 `node_backend_version`，TUIC 节点最低 `0.7.0`；`0.15.0` 满足全部门禁，并新增 managed TLS 能力。分开维护后，面板每次改动 `/api/node/v1` 的请求或响应形状都必须与本仓同步升版并重新联调，联调结果另外记录所用面板提交。N10 的 managed 证书首发/续期联调使用面板提交 `ee96027583d1b3669b2fce7987fbad69096e544d`，Release 构建清单也记录该提交。
 
 ## 构建
 
