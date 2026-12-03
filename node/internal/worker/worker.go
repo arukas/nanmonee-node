@@ -15,6 +15,7 @@ import (
 	noderuntime "nanmonee/node/internal/runtime"
 	"nanmonee/node/internal/sysinfo"
 	"nanmonee/node/internal/traffic"
+	"nanmonee/node/internal/unlock"
 )
 
 // Default intervals. The panel may negotiate different pull/push intervals; the
@@ -37,6 +38,8 @@ const (
 	// usage are published. It is slower than the traffic push because host load
 	// changes on a scale an operator reads, not bills against.
 	systemReportInterval = 60 * time.Second
+	// unlockRunTimeout bounds one full 14-service unlock run in the background.
+	unlockRunTimeout = 45 * time.Second
 )
 
 // Observer exposes the worker's own view for the control plane status message.
@@ -91,6 +94,14 @@ type Worker struct {
 	// sysinfo carries the previous CPU counters, so every report is a rate over
 	// the interval since the last one rather than an average since boot.
 	sysinfo *sysinfo.Collector
+
+	// unlock runs asynchronous direct-egress checks when the panel picks this
+	// node as its VPS representative.
+	unlock           *unlock.Checker
+	unlockMu         sync.Mutex
+	unlockRunning    bool
+	unlockLastTaskID string
+	unlockDone       chan struct{}
 }
 
 // Options configures a Worker.
@@ -116,6 +127,7 @@ func New(options Options) (*Worker, error) {
 		pushInterval:   DefaultPushInterval,
 		sampleInterval: DefaultSampleInterval,
 		sysinfo:        sysinfo.New(panel.AgentVersion, panel.KernelVersion, panel.KernelCommit),
+		unlock:         unlock.NewChecker(panel.AgentVersion),
 	}, nil
 }
 
@@ -171,6 +183,7 @@ func (w *Worker) Run(ctx context.Context) error {
 	system := time.NewTicker(systemReportInterval)
 	defer system.Stop()
 	_ = w.reportSystem(ctx)
+	_ = w.checkUnlock(ctx)
 
 	for {
 		select {
@@ -180,6 +193,7 @@ func (w *Worker) Run(ctx context.Context) error {
 			// Errors are recorded, never fatal: the last good snapshot stays live.
 			_ = w.sync(ctx, false)
 			_ = w.refreshProbeTargets(ctx)
+			_ = w.checkUnlock(ctx)
 		case <-sample.C:
 			_ = w.collect(ctx, false)
 		case <-probe.C:
@@ -613,6 +627,80 @@ func (w *Worker) reportSystem(ctx context.Context) error {
 		log.Printf("system report not accepted: %v", err)
 		return err
 	}
+
+	return nil
+}
+
+// checkUnlock polls the panel for a VPS unlock assignment and, when this node
+// is chosen as representative, executes the probes asynchronously so traffic
+// reporting and user synchronization are never blocked.
+func (w *Worker) checkUnlock(ctx context.Context) error {
+	w.unlockMu.Lock()
+	if w.unlockRunning {
+		w.unlockMu.Unlock()
+		return nil
+	}
+	w.unlockMu.Unlock()
+
+	requestCtx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
+
+	task, err := w.client.UnlockTask(requestCtx)
+	if err != nil {
+		// Older panels without /api/node/v1/unlock return 404; never treat that
+		// as a worker health error.
+		return err
+	}
+	if !task.ShouldRun {
+		return nil
+	}
+
+	w.unlockMu.Lock()
+	if w.unlockRunning || (task.TaskID != "" && w.unlockLastTaskID == task.TaskID) {
+		w.unlockMu.Unlock()
+		return nil
+	}
+	w.unlockRunning = true
+	done := w.unlockDone
+	checker := w.unlock
+	w.unlockMu.Unlock()
+
+	go func() {
+		defer func() {
+			w.unlockMu.Lock()
+			w.unlockRunning = false
+			w.unlockMu.Unlock()
+			if done != nil {
+				select {
+				case done <- struct{}{}:
+				default:
+				}
+			}
+		}()
+
+		runCtx, runCancel := context.WithTimeout(ctx, unlockRunTimeout)
+		defer runCancel()
+
+		timeout := time.Duration(task.TimeoutMS) * time.Millisecond
+		report := checker.Run(runCtx, unlock.Request{
+			Services: task.Services,
+			Families: task.Families,
+			Timeout:  timeout,
+		})
+
+		reportCtx, reportCancel := context.WithTimeout(ctx, requestTimeout)
+		defer reportCancel()
+
+		if err := w.client.ReportUnlock(reportCtx, report); err != nil {
+			log.Printf("unlock report not accepted: %v", err)
+			return
+		}
+		if task.TaskID != "" {
+			w.unlockMu.Lock()
+			w.unlockLastTaskID = task.TaskID
+			w.unlockMu.Unlock()
+		}
+	}()
 
 	return nil
 }

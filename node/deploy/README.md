@@ -87,6 +87,10 @@ Agent `0.16.0` 起内置 sing-box `endpoints` 的 `wireguard` 用户态协议栈
 Agent 0.18.0 声明 `X-Nanmonee-Rule-Set-Protocol: nanmonee-rule-set-v1`，从配置快照加载被出站规则引用的远程 HTTPS 二进制规则集。Agent 通过直连下载，初次下载失败会阻止应用该配置。sing-box 每 24 小时尝试更新，失败时继续使用内存中上一次成功加载的规则。重启内核会重新下载。
 - 获取 `wgcf-profile.conf`：临时运行 `wgcf register` 与 `wgcf generate`（仅注册/生成时运行，无需常驻），将生成的 `wgcf-profile.conf` 粘贴到面板对应节点编辑页即可。
 
+## VPS 服务解锁检测（0.19.0）
+
+Agent `0.19.0` 在握手时声明 `unlock_protocol: nanmonee-unlock-v1`，并在常规轮询周期内查询 `GET /api/node/v1/unlock`。当面板选定当前节点为所属 VPS 的代表节点且到期或收到手动检测请求时，Agent 在独立后台 goroutine 中以直连出口（显式 `tcp4`/`tcp6`、禁用系统代理，不经 WARP）探测 14 项服务的地区归属与可用状态并上报 `POST /api/node/v1/unlock`。任何探测错误均不影响代理转发、成员撤权与流量计量。
+
 ## 运维
 
 - 正常停止：`systemctl stop nanmonee-node@12`，进程在 `TimeoutStopSec` 内完成最后采样并尝试清空队列。
