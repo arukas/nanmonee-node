@@ -210,6 +210,9 @@ func TestConfigParsesRealitySettings(t *testing.T) {
 		if r.Header.Get("X-Nanmonee-Warp-Protocol") != "nanmonee-warp-v1" {
 			t.Error("missing native WARP capability")
 		}
+		if r.Header.Get("X-Nanmonee-Protocol-Egress") != "nanmonee-egress-protocol-v1" {
+			t.Error("missing protocol egress capability")
+		}
 		if r.Header.Get("X-Nanmonee-Managed-Cert") != "" {
 			t.Error("VLESS must not advertise managed certificate support")
 		}
