@@ -64,7 +64,7 @@ ARTIFACTS = (
     ("node/.build/nanmonee-nodectl", "nanmonee-nodectl"),
     ("node/.build/nanmonee-node-updater", "nanmonee-node-updater"),
 )
-AGENT_VERSION = "0.16.0"
+AGENT_VERSION = "0.17.0"
 TOOLCHAIN = {
     "go": "1.26.8",
     "docker_image": "golang@sha256:eb36c1664dd974cde625f736e02c204383deebe03977365caaec5bf49f794348",

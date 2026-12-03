@@ -28,6 +28,9 @@ func TestParseOutboundRulesRejectsInvalidRules(t *testing.T) {
 		`[{"action":"reject","ip_cidr":["192.0.2.0/33"]}]`,
 		`[{"action":"reject","ip_cidr":["::1/128"],"domain_suffix":["google.com"]}]`,
 		`[{"action":"reject","network":["icmp"]}]`,
+		`[{"action":"reject","protocol":["ssh"]}]`,
+		`[{"action":"reject","protocol":["http"]}]`,
+		`[{"action":"reject","protocol":["bittorrent","tls"]}]`,
 		`[{"action":"reject","domain_regex":["[invalid"]}]`,
 	} {
 		if _, err := parseOutboundRules(raw, true); !errors.Is(err, ErrInvalidArgument) {
@@ -37,8 +40,8 @@ func TestParseOutboundRulesRejectsInvalidRules(t *testing.T) {
 	if _, err := parseOutboundRules(`[{"action":"route","outbound":"warp","domain_suffix":["openai.com"]}]`, false); !errors.Is(err, ErrInvalidArgument) {
 		t.Fatalf("warp route without warp config must fail: got %v", err)
 	}
-	rules, err := parseOutboundRules(`[{"outbound":"warp","domain_suffix":["OpenAI.com"],"network":["TCP","udp"]},{"action":"route","outbound":"direct","domain_keyword":["example"]},{"action":"reject","ip_cidr":["127.0.0.0/8"],"port":[80]}]`, true)
-	if err != nil || len(rules) != 3 || rules[0].Action != "route" || rules[0].Outbound != "warp" || rules[0].DomainSuffix[0] != "openai.com" {
+	rules, err := parseOutboundRules(`[{"outbound":"warp","domain_suffix":["OpenAI.com"],"network":["TCP","udp"]},{"action":"route","outbound":"direct","domain_keyword":["example"]},{"action":"reject","ip_cidr":["127.0.0.0/8"],"port":[80]},{"action":"reject","protocol":["BitTorrent"]}]`, true)
+	if err != nil || len(rules) != 4 || rules[0].Action != "route" || rules[0].Outbound != "warp" || rules[0].DomainSuffix[0] != "openai.com" || len(rules[3].Protocol) != 1 || rules[3].Protocol[0] != "bittorrent" {
 		t.Fatalf("valid extended rules failed: %+v %v", rules, err)
 	}
 }
@@ -310,5 +313,119 @@ func TestOutboundRulesReloadAndRejectRealProxyTraffic(t *testing.T) {
 	client, _ = newAnytlsClient(t, port, files, password)
 	if got, err := anytlsProxyRoundTrip(t, client, domainTarget, payload); err != nil || string(got) != string(payload) {
 		t.Fatalf("clearing rules did not restore forwarding: %q %v", got, err)
+	}
+}
+
+func TestOutboundPacketRulesRejectBitTorrentUDPTrackerWithoutBlockingNormalUDP(t *testing.T) {
+	tracker := newConnectionTracker()
+	tracker.setAuthorized(map[string]int64{"member": 1})
+	filter := withOutboundPacketRules(tracker, []outboundRule{
+		{Action: "reject", Protocol: []string{"bittorrent"}},
+	})
+	dest := M.ParseSocksaddr("198.51.100.10:45123")
+	udpTrackerConnect := []byte{
+		0x00, 0x00, 0x04, 0x17, 0x27, 0x10, 0x19, 0x80,
+		0x00, 0x00, 0x00, 0x00,
+		0x12, 0x34, 0x56, 0x78,
+	}
+	next := bufio.NewCachedPacketConn(&testPacketConn{}, buf.As(udpTrackerConnect), dest)
+	packets := bufio.NewCachedPacketConn(next, buf.As([]byte("ok")), dest)
+	conn := filter.RoutedPacketConnection(context.Background(), packets, adapter.InboundContext{User: "member"}, nil, nil)
+	defer conn.Close()
+	buffer := buf.NewPacket()
+	defer buffer.Release()
+	if got, err := conn.ReadPacket(buffer); got != dest || err != nil {
+		t.Fatalf("normal UDP packet should pass: %s %v", got, err)
+	}
+	buffer.Reset()
+	if _, err := conn.ReadPacket(buffer); !errors.Is(err, errOutboundPacketRejected) {
+		t.Fatalf("BitTorrent UDP tracker packet should be rejected: %v", err)
+	}
+	usage, err := tracker.usageSnapshot()
+	if err != nil || usage[1] != [2]int64{2, 0} {
+		t.Fatalf("only allowed payload should be counted: %v %v", usage, err)
+	}
+}
+
+func TestOutboundRulesRejectRealBitTorrentTraffic(t *testing.T) {
+	files := newTestTLSFiles(t)
+	port := freeTCPPort(t)
+	config := AnytlsRuntimeConfig(anytlsTestConfig(t, files, port))
+	runtime, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer runtime.Close()
+
+	const password = "11111111-1111-4111-8111-111111111111"
+	users := []User{{MemberID: 1, UUID: password}}
+	tcpTarget, tcpReceived := startEchoServer(t)
+	udpTarget := startUDPEchoServer(t)
+
+	btTCPHandshake := make([]byte, 68)
+	btTCPHandshake[0] = 19
+	copy(btTCPHandshake[1:20], "BitTorrent protocol")
+
+	btUDPTracker := []byte{
+		0x00, 0x00, 0x04, 0x17, 0x27, 0x10, 0x19, 0x80,
+		0x00, 0x00, 0x00, 0x00,
+		0xab, 0xcd, 0xef, 0x01,
+	}
+	btUTPSyn := []byte{
+		0x41, 0x00, 0x12, 0x34,
+		0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00,
+		0x00, 0x10, 0x00, 0x01,
+	}
+
+	for _, testCase := range []struct {
+		name  string
+		rules string
+	}{
+		{
+			name:  "protocol_only",
+			rules: `[{"action":"reject","protocol":["bittorrent"]}]`,
+		},
+		{
+			name:  "combined_with_domain_and_port",
+			rules: `[{"action":"reject","port":[25]},{"action":"reject","domain_suffix":["blocked.example"]},{"action":"reject","protocol":["bittorrent"]}]`,
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			config.OutboundRules = testCase.rules
+			if _, err := runtime.ApplyPanel(context.Background(), config, users); err != nil {
+				t.Fatalf("apply rules: %v", err)
+			}
+			client, _ := newAnytlsClient(t, port, files, password)
+
+			// 1. BitTorrent TCP handshake on a random high port must be rejected without reaching the server.
+			beforeTCP := tcpReceived.Load()
+			if _, err := anytlsProxyRoundTrip(t, client, tcpTarget, btTCPHandshake); err == nil {
+				t.Fatal("BitTorrent TCP handshake unexpectedly succeeded")
+			}
+			if tcpReceived.Load() != beforeTCP {
+				t.Fatalf("BitTorrent TCP handshake reached destination: bytes %d -> %d", beforeTCP, tcpReceived.Load())
+			}
+
+			// 2. Normal TCP traffic to the exact same port still succeeds.
+			normalTCP := []byte("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")
+			if got, err := anytlsProxyRoundTrip(t, client, tcpTarget, normalTCP); err != nil || string(got) != string(normalTCP) {
+				t.Fatalf("normal TCP traffic failed: %q %v", got, err)
+			}
+
+			// 3. BitTorrent UDP Tracker and uTP packets on a random high port must be rejected.
+			if _, err := anytlsUDPRoundTrip(t, client, udpTarget, btUDPTracker); err == nil {
+				t.Fatal("BitTorrent UDP tracker packet unexpectedly succeeded")
+			}
+			if _, err := anytlsUDPRoundTrip(t, client, udpTarget, btUTPSyn); err == nil {
+				t.Fatal("BitTorrent uTP packet unexpectedly succeeded")
+			}
+
+			// 4. Normal UDP traffic to the exact same port still succeeds.
+			if got, err := anytlsUDPRoundTrip(t, client, udpTarget, []byte("udp-ok")); err != nil || got != "udp-ok" {
+				t.Fatalf("normal UDP traffic failed: %q %v", got, err)
+			}
+		})
 	}
 }
