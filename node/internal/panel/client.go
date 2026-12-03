@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"nanmonee/node/internal/sysinfo"
+	"nanmonee/node/internal/unlock"
 )
 
 const (
@@ -24,7 +25,7 @@ const (
 	maxResponseBytes = 8 << 20
 	// AgentVersion is reported to the panel and to the control plane. It is the
 	// version the updater uses to decide whether this host still needs a release.
-	AgentVersion            = "0.18.0"
+	AgentVersion            = "0.19.0"
 	egressProtocol          = "nanmonee-egress-v1"
 	extendedEgressProtocol  = "nanmonee-egress-v2"
 	warpProtocol            = "nanmonee-warp-v1"
@@ -131,6 +132,7 @@ func (c *Client) Handshake(ctx context.Context) (HandshakeResponse, error) {
 		KernelCommit:    KernelCommit,
 		ReportProtocol:  TrafficProtocol,
 		AccessProtocol:  AccessProtocol,
+		UnlockProtocol:  UnlockProtocol,
 	}
 	if c.nodeType == NodeTypeHysteria {
 		request.Hysteria2IdentityProtocol = Hysteria2IdentityProtocol
@@ -628,6 +630,43 @@ func (c *Client) ReportSystemStatus(ctx context.Context, report sysinfo.Snapshot
 	return nil
 }
 
+// UnlockTask asks the panel whether this node was selected as its VPS
+// representative to run a direct-egress unlock check.
+func (c *Client) UnlockTask(ctx context.Context) (UnlockTask, error) {
+	response, err := c.do(ctx, http.MethodGet, "/api/node/v1/unlock", nil, nil, "")
+	if err != nil {
+		return UnlockTask{}, err
+	}
+	var task UnlockTask
+	if err := decodeStrict(response, &task); err != nil {
+		return UnlockTask{}, err
+	}
+	return task, nil
+}
+
+// ReportUnlock publishes one direct-egress unlock snapshot for this node's VPS.
+func (c *Client) ReportUnlock(ctx context.Context, report unlock.Report) error {
+	payload, err := json.Marshal(report)
+	if err != nil {
+		return err
+	}
+	response, err := c.do(ctx, http.MethodPost, "/api/node/v1/unlock", nil, payload, "")
+	if err != nil {
+		return err
+	}
+	var ack struct {
+		Accepted *bool  `json:"accepted"`
+		Reason   string `json:"reason"`
+	}
+	if err := decodeStrict(response, &ack); err != nil {
+		return err
+	}
+	if ack.Accepted == nil {
+		return fmt.Errorf("%w: the panel did not acknowledge the unlock report", ErrTransient)
+	}
+	return nil
+}
+
 type rawResponse struct {
 	status int
 	body   []byte
@@ -652,6 +691,9 @@ func (c *Client) do(ctx context.Context, method, path string, query url.Values, 
 	request.Header.Set("User-Agent", "nanmonee-node/"+AgentVersion)
 	request.Header.Set("Authorization", "Bearer "+c.token)
 	request.Header.Set("X-Nanmonee-Node-Id", strconv.FormatInt(c.nodeID, 10))
+	if path == "/api/node/v1/unlock" {
+		request.Header.Set("X-Nanmonee-Unlock-Protocol", UnlockProtocol)
+	}
 	if path == "/api/node/v1/config" {
 		request.Header.Set("X-Nanmonee-Egress-Protocol", egressProtocol)
 		request.Header.Set("X-Nanmonee-Extended-Egress-Protocol", extendedEgressProtocol)

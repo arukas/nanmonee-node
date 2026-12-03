@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"nanmonee/node/internal/unlock"
 )
 
 const testToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -616,5 +618,62 @@ func TestTUICConfigRejectsUnsupportedShapes(t *testing.T) {
 		if !errors.Is(err, ErrIncompatible) {
 			t.Fatalf("%s was accepted: %v", name, err)
 		}
+	}
+}
+
+func TestUnlockTaskAndReportRoundTrip(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assertNodeAuth(t, r)
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/node/v1/handshake":
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if body["unlock_protocol"] != UnlockProtocol {
+				t.Fatalf("handshake unlock_protocol = %v, want %q", body["unlock_protocol"], UnlockProtocol)
+			}
+			_, _ = w.Write([]byte(`{"websocket":{"enabled":false},"settings":{"pull_interval":60,"push_interval":60},"reporting":{"protocol":"nanmonee-traffic-v1","max_entries":1000},"authorization":{"protocol":"nanmonee-access-v1","node_backend_protocol":"nanmonee-node-v1"}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/node/v1/unlock":
+			if got := r.Header.Get("X-Nanmonee-Unlock-Protocol"); got != UnlockProtocol {
+				t.Fatalf("header X-Nanmonee-Unlock-Protocol = %q", got)
+			}
+			_, _ = w.Write([]byte(`{"should_run":true,"protocol":"nanmonee-unlock-v1","task_id":"due:0","services":["google"],"families":["ipv4"],"timeout_ms":5000}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/node/v1/unlock":
+			var rep unlock.Report
+			if err := json.NewDecoder(r.Body).Decode(&rep); err != nil {
+				t.Fatal(err)
+			}
+			if rep.Protocol != UnlockProtocol || rep.Services["google"].IPv4 == nil {
+				t.Fatalf("unexpected report: %+v", rep)
+			}
+			_, _ = w.Write([]byte(`{"accepted":true,"reason":null}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	client := newTLSTestClient(t, server)
+	if _, err := client.Handshake(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	task, err := client.UnlockTask(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !task.ShouldRun || task.TaskID != "due:0" {
+		t.Fatalf("unexpected task: %+v", task)
+	}
+	us := "US"
+	if err := client.ReportUnlock(context.Background(), unlock.Report{
+		Protocol:     UnlockProtocol,
+		AgentVersion: AgentVersion,
+		SampledAt:    1796288800,
+		Services: map[string]unlock.ServiceResult{
+			"google": {IPv4: &unlock.Entry{Status: unlock.StatusUnlocked, Region: &us}},
+		},
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

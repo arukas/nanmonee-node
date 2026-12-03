@@ -76,7 +76,7 @@ jobs:
 
       - name: Package the artifacts
         env:
-          PANEL_COMMIT: e3f02dbb1fafaf0140b89b7d9012b77114c1383d
+          PANEL_COMMIT: d2af029958b15302374d79762fe3ec2b27b5cbac
         run: |
           set -eu
           mkdir -p dist

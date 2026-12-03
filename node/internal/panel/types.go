@@ -26,6 +26,8 @@ const (
 	TUICIdentityProtocol = "nanmonee-tuic-identity-v1"
 	// ManagedCertificateProtocol permits PEM delivery in the config response.
 	ManagedCertificateProtocol = "nanmonee-managed-cert-v1"
+	// UnlockProtocol advertises support for direct-egress VPS unlock checks.
+	UnlockProtocol = "nanmonee-unlock-v1"
 
 	// NodeTypeVless is the panel node type for a Reality/Vision node.
 	NodeTypeVless = "vless"
@@ -93,6 +95,7 @@ type HandshakeRequest struct {
 	Hysteria2IdentityProtocol string `json:"hysteria2_identity_protocol,omitempty"`
 	AnyTLSAuthProtocol        string `json:"anytls_auth_protocol,omitempty"`
 	TUICIdentityProtocol      string `json:"tuic_identity_protocol,omitempty"`
+	UnlockProtocol            string `json:"unlock_protocol,omitempty"`
 }
 
 // HandshakeResponse is the negotiated capability set.
@@ -210,6 +213,16 @@ type TrafficBatch struct {
 type batchAck struct {
 	Protocol string `json:"protocol"`
 	BatchID  string `json:"batch_id"`
+}
+
+// UnlockTask is the polling answer returned by GET /api/node/v1/unlock.
+type UnlockTask struct {
+	ShouldRun bool     `json:"should_run"`
+	Protocol  string   `json:"protocol"`
+	TaskID    string   `json:"task_id"`
+	Services  []string `json:"services"`
+	Families  []string `json:"families"`
+	TimeoutMS int      `json:"timeout_ms"`
 }
 
 // configResponse mirrors the panel's /api/node/v1/config document.

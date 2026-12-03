@@ -20,7 +20,7 @@
 
 | 项目 | 固定值 |
 | --- | --- |
-| agent 版本（握手与 `User-Agent` 上报） | `0.18.0` |
+| agent 版本（握手与 `User-Agent` 上报） | `0.19.0` |
 | 控制面 API | `nanmonee-node-v1`，端点 `/api/node/v1/{handshake,config,users,report}` |
 | 内核 | sing-box `v1.14.4`（提交 `c005f35300ce76427dc285481ec5695f5b179cd2`）加本仓四份补丁 |
 | QUIC 栈 | sing-quic 提交 `7e0a5869a5f49ed0a685143345dfda0448bbc708` 加两份补丁 |
@@ -32,6 +32,8 @@
 兼容的面板版本：本仓源码与面板 `arukas/nanmonee` 的 `823ca5b4958458ce6dac056b08347bce58bb3e25` 快照一致，该面板提交是拆分基线。面板侧 `NodeApi` 握手会要求 Go agent 上报可解析的 `node_backend_version`，TUIC 节点最低 `0.7.0`；`0.17.0` 满足全部门禁，包含 managed TLS、内置 sing-box 用户态 WireGuard WARP（`X-Nanmonee-Warp-Protocol: nanmonee-warp-v1`）以及协议嗅探出站拦截（`X-Nanmonee-Protocol-Egress: nanmonee-egress-protocol-v1`，支持 `protocol: ["bittorrent"]`）。分开维护后，面板每次改动 `/api/node/v1` 的请求或响应形状都必须与本仓同步升版并重新联调，联调结果另外记录所用面板提交。N10 的 managed 证书首发/续期联调使用面板提交 `ee96027583d1b3669b2fce7987fbad69096e544d`；`0.16.0` 内置 WARP 与自定义路由规则联调对应面板提交 `6f5e93f6fec51a4f211099920921f03c3dbb4b56`；`0.17.0` 协议嗅探出站拦截对应面板提交 `b751dab15a94c0ebbd35ed60ab95fa1587c05817`。
 
 Agent 0.18.0 增加远程二进制规则集和 `X-Nanmonee-Rule-Set-Protocol: nanmonee-rule-set-v1`，对应面板提交 `e3f02dbb1fafaf0140b89b7d9012b77114c1383d`。
+
+Agent 0.19.0 增加 VPS 直连出口 14 项服务解锁与地区判断（`unlock_protocol: nanmonee-unlock-v1`、`GET/POST /api/node/v1/unlock`），按 VPS 选单个在线代表节点异步探测上报，对应面板提交 `d2af029958b15302374d79762fe3ec2b27b5cbac`。
 
 ## 构建
 
