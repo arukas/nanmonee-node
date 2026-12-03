@@ -18,6 +18,7 @@ EXPECTED_SING_BOX=" M protocol/anytls/inbound.go
  M protocol/hysteria2/inbound.go
  M protocol/tuic/inbound.go
  M protocol/vless/inbound.go
+ M route/rule/rule_set_remote.go
 ?? protocol/anytls/nanmonee_hot_update_test.go
 ?? protocol/hysteria2/nanmonee_hot_update_test.go
 ?? protocol/tuic/nanmonee_hot_update_test.go
@@ -95,7 +96,7 @@ check_checksums() {
   done < "$2"
 }
 
-# sing-box, the pinned kernel release, plus the two tracked hot-update patches.
+# sing-box, the pinned kernel release and its tracked patches.
 if [ ! -d "$SOURCE/.git" ]; then
   git clone --depth 1 --branch v1.14.4 https://github.com/SagerNet/sing-box.git "$SOURCE"
 fi
@@ -111,6 +112,7 @@ apply_patch "$SOURCE" "$PATCHES/0001-vless-hot-update.patch"
 apply_patch "$SOURCE" "$PATCHES/0002-hysteria2-hot-update.patch"
 apply_patch "$SOURCE" "$PATCHES/0003-anytls-hot-update.patch"
 apply_patch "$SOURCE" "$PATCHES/0004-tuic-hot-update.patch"
+apply_patch "$SOURCE" "$PATCHES/0005-remote-rule-set.patch"
 if [ "$(normalize_status "$SOURCE")" != "$EXPECTED_SING_BOX" ]; then
   printf 'sing-box worktree has changes outside the fixed patches; refusing to build it\n' >&2
   exit 1

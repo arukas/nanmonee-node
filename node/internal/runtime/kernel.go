@@ -61,11 +61,22 @@ func newSingBoxKernel(ctx context.Context, config Config, users []kernelUser, tr
 	if err != nil {
 		return nil, err
 	}
+	ruleSets, err := parseRemoteRuleSets(config.RuleSets, rules)
+	if err != nil {
+		return nil, err
+	}
 	directOptions := &option.DirectOutboundOptions{}
 	options := option.Options{
 		Log:       &option.LogOptions{Level: "warn"},
 		Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: directOptions}},
 		Route:     outboundRoute(rules, warp != nil),
+	}
+	options.Route.RuleSet = ruleSets
+	if len(ruleSets) != 0 && warp == nil {
+		options.DNS = &option.DNSOptions{RawDNSOptions: option.RawDNSOptions{
+			Servers: []option.DNSServerOptions{{Tag: "local", Type: "local", Options: &option.LocalDNSServerOptions{}}},
+		}}
+		options.Route.DefaultDomainResolver = &option.DomainResolveOptions{Server: "local"}
 	}
 	if warp != nil {
 		directOptions.DialerOptions = option.DialerOptions{
@@ -283,7 +294,15 @@ func startBox(ctx context.Context, options option.Options, tracker adapter.Conne
 	if err != nil {
 		return nil, fmt.Errorf("create sing-box: %w", err)
 	}
-	instance.Router().AppendTracker(tracker)
+	router := instance.Router()
+	if packetTracker, ok := tracker.(*outboundPacketTracker); ok {
+		for i, rule := range options.Route.Rules {
+			if rule.DefaultOptions.Action == "reject" && len(rule.DefaultOptions.RuleSet) > 0 {
+				packetTracker.ruleSetRejects = append(packetTracker.ruleSetRejects, router.Rules()[i])
+			}
+		}
+	}
+	router.AppendTracker(tracker)
 	if err := instance.Start(); err != nil {
 		_ = instance.Close()
 		return nil, fmt.Errorf("start sing-box: %w", err)

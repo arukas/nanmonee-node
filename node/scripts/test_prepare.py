@@ -40,6 +40,7 @@ class PrepareTests(unittest.TestCase):
             "0002-hysteria2-hot-update.patch",
             "0003-anytls-hot-update.patch",
             "0004-tuic-hot-update.patch",
+            "0005-remote-rule-set.patch",
             "patched-files.sha256",
         ]:
             shutil.copy2(SING_BOX_PATCHES / name, sing_box_patches / name)
