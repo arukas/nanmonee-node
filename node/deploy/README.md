@@ -83,6 +83,8 @@ Agent `0.16.0` 起内置 sing-box `endpoints` 的 `wireguard` 用户态协议栈
 - 面板通过 `/api/node/v1/config` 下发加密保存的 WARP 凭据与自定义 `outbound_rules`（需声明 `X-Nanmonee-Warp-Protocol: nanmonee-warp-v1`）；Agent `0.17.0` 起另声明 `X-Nanmonee-Protocol-Egress: nanmonee-egress-protocol-v1` 以支持 `protocol: ["bittorrent"]` 协议嗅探拦截（覆盖 TCP BitTorrent 握手、UDP uTP 与 BEP-0015 UDP Tracker）。
 - 命中 `warp` 出站的流量在隧道不可用时直接失败，绝不回退至宿主机 `direct`；WARP 流量域名在隧道内通过 `1.1.1.1`（IPv6-only 时 `2606:4700:4700::1111`）解析，避免宿主机 DNS 泄漏；Peer 自身域名与 `direct` 流量使用本机 `local` DNS。
 - **同机多节点注意**：每台 VPS 上不同 `nanmonee-node@<id>.service` 是独立进程，请为每个启用 WARP 的节点分别注册独立的 `wgcf` 账号（不要把同一私钥同时配给同机多个节点进程，避免 WireGuard 会话互相抢占）。
+
+Agent 0.18.0 声明 `X-Nanmonee-Rule-Set-Protocol: nanmonee-rule-set-v1`，从配置快照加载被出站规则引用的远程 HTTPS 二进制规则集。Agent 通过直连下载，初次下载失败会阻止应用该配置。sing-box 每 24 小时尝试更新，失败时继续使用内存中上一次成功加载的规则。重启内核会重新下载。
 - 获取 `wgcf-profile.conf`：临时运行 `wgcf register` 与 `wgcf generate`（仅注册/生成时运行，无需常驻），将生成的 `wgcf-profile.conf` 粘贴到面板对应节点编辑页即可。
 
 ## 运维

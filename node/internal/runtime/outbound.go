@@ -32,6 +32,7 @@ type outboundRule struct {
 	DomainKeyword []string `json:"domain_keyword,omitempty"`
 	DomainRegex   []string `json:"domain_regex,omitempty"`
 	IPCIDR        []string `json:"ip_cidr,omitempty"`
+	RuleSet       []string `json:"rule_set,omitempty"`
 }
 
 var outboundHostname = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -68,12 +69,17 @@ func parseOutboundRules(raw string, hasWarp bool) ([]outboundRule, error) {
 		}
 
 		domainSelectors := len(rule.Domain) + len(rule.DomainSuffix) + len(rule.DomainKeyword) + len(rule.DomainRegex)
-		totalSelectors := len(rule.Network) + len(rule.Port) + len(rule.Protocol) + domainSelectors + len(rule.IPCIDR)
+		totalSelectors := len(rule.Network) + len(rule.Port) + len(rule.Protocol) + domainSelectors + len(rule.IPCIDR) + len(rule.RuleSet)
 		if totalSelectors == 0 ||
 			len(rule.Network) > 2 || len(rule.Port) > 64 || len(rule.Protocol) > 16 || len(rule.Domain) > 64 ||
 			len(rule.DomainSuffix) > 64 || len(rule.DomainKeyword) > 64 ||
-			len(rule.DomainRegex) > 32 || len(rule.IPCIDR) > 64 {
+			len(rule.DomainRegex) > 32 || len(rule.IPCIDR) > 64 || len(rule.RuleSet) > 64 {
 			return nil, fmt.Errorf("%w: outbound rule %d needs valid destination matches", ErrInvalidArgument, i+1)
+		}
+		for _, tag := range rule.RuleSet {
+			if !ruleSetTag.MatchString(tag) {
+				return nil, fmt.Errorf("%w: outbound rule %d has an invalid rule-set tag", ErrInvalidArgument, i+1)
+			}
 		}
 		if len(rule.IPCIDR) > 0 && domainSelectors > 0 {
 			return nil, fmt.Errorf("%w: outbound rule %d cannot combine ip_cidr with domain matches", ErrInvalidArgument, i+1)
@@ -206,7 +212,7 @@ func outboundRoute(rules []outboundRule, hasWarp bool) *option.RouteOptions {
 			if i >= leadingRejects || (hasDomainRules && hasDomainMatcher(rule)) || len(rule.Protocol) > 0 {
 				route.Rules = append(route.Rules, compiled)
 			}
-			if len(rule.IPCIDR) > 0 {
+			if len(rule.IPCIDR) > 0 || len(rule.RuleSet) > 0 {
 				precedingIPRejects = append(precedingIPRejects, compiled)
 				unresolvedIPRules = append(unresolvedIPRules, compiled)
 			}
@@ -224,7 +230,7 @@ func outboundRoute(rules []outboundRule, hasWarp bool) *option.RouteOptions {
 		}
 		compiled := routeRule(fields, rule.Outbound)
 		route.Rules = append(route.Rules, compiled)
-		if len(rule.IPCIDR) > 0 {
+		if len(rule.IPCIDR) > 0 || len(rule.RuleSet) > 0 {
 			unresolvedIPRules = append(unresolvedIPRules, compiled)
 		}
 	}
@@ -243,7 +249,7 @@ func outboundRoute(rules []outboundRule, hasWarp bool) *option.RouteOptions {
 }
 
 func hasDomainMatcher(rule outboundRule) bool {
-	return len(rule.Domain)+len(rule.DomainSuffix)+len(rule.DomainKeyword)+len(rule.DomainRegex) > 0
+	return len(rule.Domain)+len(rule.DomainSuffix)+len(rule.DomainKeyword)+len(rule.DomainRegex)+len(rule.RuleSet) > 0
 }
 
 func ruleToRawFields(rule outboundRule) option.RawDefaultRule {
@@ -256,6 +262,7 @@ func ruleToRawFields(rule outboundRule) option.RawDefaultRule {
 		DomainKeyword: rule.DomainKeyword,
 		DomainRegex:   rule.DomainRegex,
 		IPCIDR:        rule.IPCIDR,
+		RuleSet:       rule.RuleSet,
 	}
 }
 
@@ -298,16 +305,22 @@ type packetOutboundRule struct {
 
 type outboundPacketTracker struct {
 	adapter.ConnectionTracker
-	rules []packetOutboundRule
+	rules          []packetOutboundRule
+	ruleSetRejects []adapter.Rule
 }
 
 func withOutboundPacketRules(tracker adapter.ConnectionTracker, rules []outboundRule) adapter.ConnectionTracker {
 	var packetRules []packetOutboundRule
+	hasRuleSetRejects := false
 	for _, rule := range rules {
 		if rule.Action != C.RuleActionTypeReject {
 			continue
 		}
 		if len(rule.Network) > 0 && !slices.Contains(rule.Network, N.NetworkUDP) {
+			continue
+		}
+		if len(rule.RuleSet) > 0 {
+			hasRuleSetRejects = true
 			continue
 		}
 		match := packetOutboundRule{ports: rule.Port, protocols: rule.Protocol}
@@ -325,7 +338,7 @@ func withOutboundPacketRules(tracker adapter.ConnectionTracker, rules []outbound
 		}
 		packetRules = append(packetRules, match)
 	}
-	if len(packetRules) == 0 {
+	if len(packetRules) == 0 && !hasRuleSetRejects {
 		return tracker
 	}
 	return &outboundPacketTracker{ConnectionTracker: tracker, rules: packetRules}
@@ -333,12 +346,13 @@ func withOutboundPacketRules(tracker adapter.ConnectionTracker, rules []outbound
 
 func (t *outboundPacketTracker) RoutedPacketConnection(ctx context.Context, conn N.PacketConn, metadata adapter.InboundContext, rule adapter.Rule, outbound adapter.Outbound) N.PacketConn {
 	// The router selects a UDP association once. Check each packet before accounting and forwarding.
-	return t.ConnectionTracker.RoutedPacketConnection(ctx, &outboundPacketConn{PacketConn: conn, rules: t.rules}, metadata, rule, outbound)
+	return t.ConnectionTracker.RoutedPacketConnection(ctx, &outboundPacketConn{PacketConn: conn, rules: t.rules, ruleSetRejects: t.ruleSetRejects}, metadata, rule, outbound)
 }
 
 type outboundPacketConn struct {
 	N.PacketConn
-	rules []packetOutboundRule
+	rules          []packetOutboundRule
+	ruleSetRejects []adapter.Rule
 }
 
 var errOutboundPacketRejected = errors.New("UDP destination rejected by outbound rules")
@@ -347,6 +361,15 @@ func (c *outboundPacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error)
 	destination, err := c.PacketConn.ReadPacket(buffer)
 	if err != nil {
 		return destination, err
+	}
+	if len(c.ruleSetRejects) > 0 {
+		for _, rule := range c.ruleSetRejects {
+			metadata := adapter.InboundContext{Network: N.NetworkUDP, Destination: destination}
+			_ = sniff.UDPTracker(context.Background(), &metadata, buffer.Bytes())
+			if rule.Match(&metadata) {
+				return M.Socksaddr{}, errOutboundPacketRejected
+			}
+		}
 	}
 	host := strings.ToLower(strings.TrimSuffix(destination.Fqdn, "."))
 	for _, rule := range c.rules {

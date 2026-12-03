@@ -194,10 +194,11 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 }
 
 func TestConfigParsesRealitySettings(t *testing.T) {
-	const rules = `[{"action":"reject","port":[25]},{"action":"route","outbound":"warp","domain_suffix":["google.com"]}]`
+	const rules = `[{"action":"reject","port":[25]},{"action":"route","outbound":"warp","rule_set":["geosite-google"]}]`
+	const sets = `[{"type":"remote","tag":"geosite-google","format":"binary","url":"https://example.com/google.srs"}]`
 	const warp = `{"private_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=","address":["172.16.0.2/32"],"peer_public_key":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=","endpoint_address":"engage.cloudflareclient.com","endpoint_port":2408,"mtu":1280,"workers":1,"persistent_keepalive":25,"ipv6_enabled":false}`
 	document := `{"protocol":"vless","listen_ip":"::","server_port":31470,"network":"tcp","flow":"xtls-rprx-vision",
-		"warp":` + warp + `,"outbound_rules":` + rules + `,
+		"warp":` + warp + `,"outbound_rules":` + rules + `,"rule_set":` + sets + `,
 		"tls_settings":{"server_name":"www.apple.com","dest":"www.apple.com:443","private_key":"` + strings.Repeat("A", 43) + `","short_id":["0123456789abcdef"]}}`
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assertNodeAuth(t, r)
@@ -212,6 +213,9 @@ func TestConfigParsesRealitySettings(t *testing.T) {
 		}
 		if r.Header.Get("X-Nanmonee-Protocol-Egress") != "nanmonee-egress-protocol-v1" {
 			t.Error("missing protocol egress capability")
+		}
+		if r.Header.Get("X-Nanmonee-Rule-Set-Protocol") != "nanmonee-rule-set-v1" {
+			t.Error("missing rule-set capability")
 		}
 		if r.Header.Get("X-Nanmonee-Managed-Cert") != "" {
 			t.Error("VLESS must not advertise managed certificate support")
@@ -233,6 +237,9 @@ func TestConfigParsesRealitySettings(t *testing.T) {
 	}
 	if snapshot.OutboundRules != rules || snapshot.Warp != warp {
 		t.Fatalf("unexpected egress: %s, WARP %s", snapshot.OutboundRules, snapshot.Warp)
+	}
+	if snapshot.RuleSets != sets {
+		t.Fatalf("unexpected rule-set snapshot: %s", snapshot.RuleSets)
 	}
 }
 

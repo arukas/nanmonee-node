@@ -96,6 +96,7 @@ type Config struct {
 	Anytls        AnytlsConfig
 	Tuic          TuicConfig
 	OutboundRules string `json:",omitempty"`
+	RuleSets      string `json:",omitempty"`
 	Warp          string `json:",omitempty"`
 }
 
@@ -600,7 +601,11 @@ func validateConfig(config Config) error {
 	if err != nil {
 		return err
 	}
-	if _, err := parseOutboundRules(config.OutboundRules, warp != nil); err != nil {
+	rules, err := parseOutboundRules(config.OutboundRules, warp != nil)
+	if err != nil {
+		return err
+	}
+	if _, err := parseRemoteRuleSets(config.RuleSets, rules); err != nil {
 		return err
 	}
 	switch config.Protocol {
