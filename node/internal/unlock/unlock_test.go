@@ -244,3 +244,39 @@ func TestCheckerBlocksAndDualStack(t *testing.T) {
 		t.Fatalf("spotify = %+v, want blocked", report.Services["spotify"].IPv4)
 	}
 }
+
+func TestCheckerClaudeChallengeInSupportedRegionOmitsDetail(t *testing.T) {
+	checker, _ := newFixtureChecker(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ip4":
+			_, _ = w.Write([]byte("1.1.1.1"))
+		case "/claude-trace":
+			_, _ = w.Write([]byte("ip=1.1.1.1\nloc=JP\n"))
+		case "/claude-login":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`<html><title>Just a moment...</title></html>`))
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}, false)
+
+	report := checker.Run(context.Background(), Request{
+		Services: []string{"claude"},
+		Families: []string{"ipv4"},
+		Timeout:  3 * time.Second,
+	})
+
+	entry := report.Services["claude"].IPv4
+	if entry == nil {
+		t.Fatal("claude missing ipv4 result")
+	}
+	if entry.Status != StatusUnlocked {
+		t.Fatalf("claude status = %q, want %q", entry.Status, StatusUnlocked)
+	}
+	if entry.Region == nil || *entry.Region != "JP" {
+		t.Fatalf("claude region = %v, want JP", entry.Region)
+	}
+	if entry.Detail != nil {
+		t.Fatalf("claude detail = %q, want nil", *entry.Detail)
+	}
+}
