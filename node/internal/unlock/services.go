@@ -418,20 +418,20 @@ func (c *Checker) probeClaude(ctx context.Context, family string, timeout time.D
 	if strings.Contains(lowerLoc, "unavailable") || strings.Contains(lowerBody, "app-unavailable") ||
 		strings.Contains(lowerBody, "not available in your") ||
 		(region != nil && claudeBlockedRegions[*region]) {
-		return Entry{Status: StatusBlocked, Region: region, Detail: strPtr("Claude 地区不支持")}
+		return Entry{Status: StatusBlocked, Region: region, Detail: strPtr("Claude Code 地区不支持")}
 	}
 	if reply.status == http.StatusForbidden {
-		// Cloudflare bot challenge on /login for a supported region is reported as restricted rather than geo-blocked.
+		// Cloudflare bot challenge on /login for a supported region still allows Claude Code access.
 		if strings.Contains(lowerBody, "just a moment") || strings.Contains(lowerBody, "cf-chl") {
 			if region != nil && !claudeBlockedRegions[*region] {
-				return Entry{Status: StatusUnlocked, Region: region, Detail: strPtr("地区支持（网页需浏览器验证）")}
+				return Entry{Status: StatusUnlocked, Region: region}
 			}
 			return Entry{Status: StatusRestricted, Region: region, Detail: strPtr("触发 Cloudflare 验证")}
 		}
-		return Entry{Status: StatusBlocked, Region: region, Detail: strPtr("Claude 访问被拒")}
+		return Entry{Status: StatusBlocked, Region: region, Detail: strPtr("Claude Code 访问被拒")}
 	}
 	if reply.status >= 500 {
-		return Entry{Status: StatusError, Region: region, Detail: formatStatusDetail("Claude 上游异常", reply.status)}
+		return Entry{Status: StatusError, Region: region, Detail: formatStatusDetail("Claude Code 上游异常", reply.status)}
 	}
 	return Entry{Status: StatusUnlocked, Region: region}
 }
