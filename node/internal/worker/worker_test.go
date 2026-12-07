@@ -35,11 +35,13 @@ type fakePanel struct {
 	mu              sync.Mutex
 	configBody      string
 	usersBody       string
+	handshakeStatus int
 	configStatus    int
 	usersStatus     int
 	reportStatus    int
 	configETag      string
 	usersETag       string
+	handshakeCalls  atomic.Int32
 	configCalls     atomic.Int32
 	usersCalls      atomic.Int32
 	reportCalls     atomic.Int32
@@ -63,6 +65,11 @@ func newFakePanel(t *testing.T) (*fakePanel, *httptest.Server) {
 		defer fake.mu.Unlock()
 		switch r.URL.Path {
 		case "/api/node/v1/handshake":
+			fake.handshakeCalls.Add(1)
+			if fake.handshakeStatus != 0 {
+				w.WriteHeader(fake.handshakeStatus)
+				return
+			}
 			_, _ = w.Write([]byte(`{"websocket":{"enabled":false},"settings":{"pull_interval":60,"push_interval":60},"reporting":{"protocol":"nanmonee-traffic-v1","max_entries":1000},"authorization":{"protocol":"nanmonee-access-v1","node_backend_protocol":"nanmonee-node-v1"}}`))
 		case "/api/node/v1/config":
 			current := fake.inFlight.Add(1)
@@ -787,5 +794,61 @@ func TestPanelOwnedHysteria2StatusReportsItsOnlyProtocol(t *testing.T) {
 	}
 	if _, err := inboundConfig(panel.InboundConfig{Protocol: "vless", Vless: panel.VlessConfig{Port: 31470}}); err != nil {
 		t.Fatalf("the VLESS mapping regressed: %v", err)
+	}
+}
+
+func TestStartupRejectionStaysClosedAndRecoversWhenReenabled(t *testing.T) {
+	fake, server := newFakePanel(t)
+	fake.handshakeStatus = http.StatusForbidden
+	engine, _ := newTestWorker(t, server)
+	engine.rejectedRetryInterval = 25 * time.Millisecond
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- engine.Run(ctx) }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for fake.handshakeCalls.Load() < 2 {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatal("worker did not retry startup handshake while rejected")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	select {
+	case err := <-done:
+		t.Fatalf("worker exited during startup 403 rejection: %v", err)
+	default:
+	}
+
+	if obs := engine.Observation(); !obs.Rejected {
+		t.Fatalf("expected rejected observation, got %+v", obs)
+	}
+	if status := engine.runtime.Status(); status.Configured || status.State == noderuntime.StateRunning {
+		t.Fatalf("proxy should remain closed while rejected: %+v", status)
+	}
+
+	fake.mu.Lock()
+	fake.handshakeStatus = 0
+	fake.mu.Unlock()
+
+	deadline = time.Now().Add(5 * time.Second)
+	for engine.runtime.Status().State != noderuntime.StateRunning {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatalf("worker did not recover after panel re-enabled node: %+v", engine.Observation())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("unexpected shutdown error: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not stop on context cancellation")
 	}
 }

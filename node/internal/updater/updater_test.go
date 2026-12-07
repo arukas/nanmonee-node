@@ -550,3 +550,92 @@ func TestInstallRefusesAUnitThePanelDidNotOwn(t *testing.T) {
 		t.Fatalf("result = %+v, restarted %v", result, *restarted)
 	}
 }
+
+func TestInstallSkipsInactiveUnitsWithoutResurrectingThem(t *testing.T) {
+	binary := artifactBytes(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write(binary)
+	}))
+	defer server.Close()
+
+	releaseDir := t.TempDir()
+	client, _ := NewClient(Config{PanelURL: server.URL, VpsID: 1, Token: strings.Repeat("7", 64)})
+	client.Transport = server.Client().Transport
+
+	runner, restarted, checked := newTestRunner(t, releaseDir, nil)
+	runner.Client = client
+	runner.ShouldRestart = func(unit string) (bool, error) {
+		return unit == "nanmonee-node@2.service", nil
+	}
+
+	requestID := "4c0b5e6f-7081-92a3-b4c5-d6e7f8091a2b"
+	result := runner.install(Instruction{
+		RequestID:    &requestID,
+		Action:       "install",
+		Version:      "0.11.0",
+		Artifacts:    map[string]Artifact{"nanmonee-node": {URL: server.URL + "/bin", SHA256: digestOf(binary)}},
+		RestartUnits: []string{"nanmonee-node@1.service", "nanmonee-node@2.service"},
+	}, "")
+
+	if result.Outcome != "succeeded" {
+		t.Fatalf("result = %+v", result)
+	}
+	if len(*restarted) != 1 || (*restarted)[0] != "nanmonee-node@2.service" {
+		t.Fatalf("restarted = %v, want only active unit", *restarted)
+	}
+	if len(*checked) != 1 || (*checked)[0] != "nanmonee-node@2.service" {
+		t.Fatalf("checked = %v, want only active unit", *checked)
+	}
+}
+
+func TestRollbackOnlyRestartsUnitsThatWereActuallyRestarted(t *testing.T) {
+	binary := artifactBytes(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write(binary)
+	}))
+	defer server.Close()
+
+	releaseDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(releaseDir, "releases", "0.10.0-n1", "bin"), 0o755); err != nil {
+		t.Fatalf("prepare the previous release: %v", err)
+	}
+	if err := Activate(releaseDir, Release{Version: "0.10.0-n1"}); err != nil {
+		t.Fatalf("activate the previous release: %v", err)
+	}
+
+	client, _ := NewClient(Config{PanelURL: server.URL, VpsID: 1, Token: strings.Repeat("8", 64)})
+	client.Transport = server.Client().Transport
+
+	runner, restarted, _ := newTestRunner(t, releaseDir, func(unit string) error {
+		if unit == "nanmonee-node@3.service" {
+			return errors.New("unit 3 failed")
+		}
+		return nil
+	})
+	runner.Client = client
+	runner.ShouldRestart = func(unit string) (bool, error) {
+		return unit != "nanmonee-node@1.service", nil
+	}
+
+	requestID := "5d1c6f70-8192-a3b4-c5d6-e7f8091a2b3c"
+	result := runner.install(Instruction{
+		RequestID:    &requestID,
+		Action:       "install",
+		Version:      "0.11.0",
+		Artifacts:    map[string]Artifact{"nanmonee-node": {URL: server.URL + "/bin", SHA256: digestOf(binary)}},
+		RestartUnits: []string{"nanmonee-node@1.service", "nanmonee-node@2.service", "nanmonee-node@3.service"},
+	}, "releases/0.10.0-n1")
+
+	if result.Outcome != "failed" {
+		t.Fatalf("result = %+v", result)
+	}
+	want := []string{"nanmonee-node@2.service", "nanmonee-node@3.service", "nanmonee-node@2.service"}
+	if len(*restarted) != len(want) {
+		t.Fatalf("restarted = %v, want %v", *restarted, want)
+	}
+	for i := range want {
+		if (*restarted)[i] != want[i] {
+			t.Fatalf("restarted = %v, want %v", *restarted, want)
+		}
+	}
+}

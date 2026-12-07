@@ -27,6 +27,10 @@ type Runner struct {
 	Client     *Client
 	Config     Config
 	ReleaseDir string
+	// ShouldRestart decides whether a unit named by the panel should be restarted.
+	// Nil means every named unit is restarted; NewRunner skips inactive/disabled
+	// units so an upgrade never resurrects a decommissioned node.
+	ShouldRestart func(unit string) (bool, error)
 	// Restart restarts one unit and returns its error. It is a field so a test
 	// can verify the whole plan without touching systemd.
 	Restart func(unit string) error
@@ -41,10 +45,11 @@ func NewRunner(client *Client, config Config) *Runner {
 	logger := log.New(os.Stdout, "updater: ", log.LstdFlags|log.LUTC)
 
 	return &Runner{
-		Client:     client,
-		Config:     config,
-		ReleaseDir: config.ReleaseDir,
-		Restart:    systemctlRestart,
+		Client:        client,
+		Config:        config,
+		ReleaseDir:    config.ReleaseDir,
+		ShouldRestart: systemctlShouldRestart,
+		Restart:       systemctlRestart,
 		HealthCheck: func(unit string) error {
 			// Not --quiet: the state string ("failed", "activating", "inactive")
 			// is the only part of this answer an operator can act on.
@@ -123,7 +128,7 @@ func (r *Runner) install(instruction Instruction, previousRelease string) *Resul
 
 	result.Outcome = "succeeded"
 	result.InstalledVersion = optional(version)
-	r.Log.Printf("installed %s and restarted %d unit(s)", version, len(instruction.RestartUnits))
+	r.Log.Printf("installed %s and restarted %d unit(s)", version, len(restarted))
 
 	return result
 }
@@ -138,6 +143,16 @@ func (r *Runner) restartAll(units []string) ([]string, error) {
 		// project's own instances.
 		if !validUnit(unit) {
 			return restarted, fmt.Errorf("the panel named an unusable unit %q", unit)
+		}
+		if r.ShouldRestart != nil {
+			should, err := r.ShouldRestart(unit)
+			if err != nil {
+				return restarted, err
+			}
+			if !should {
+				r.Log.Printf("skipping inactive unit %s", unit)
+				continue
+			}
 		}
 		if err := r.Restart(unit); err != nil {
 			return restarted, err
@@ -191,6 +206,32 @@ func (r *Runner) Report(result *Result) error {
 	}
 
 	return nil
+}
+
+func systemctlShouldRestart(unit string) (bool, error) {
+	output, err := exec.Command("systemctl", "is-active", unit).CombinedOutput()
+	state := strings.TrimSpace(string(output))
+	if err != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			return false, fmt.Errorf("check %s state: %w", unit, err)
+		}
+	}
+	switch state {
+	case "active", "activating", "reloading":
+		return true, nil
+	case "failed":
+		enabledOut, enabledErr := exec.Command("systemctl", "is-enabled", unit).CombinedOutput()
+		if enabledErr != nil {
+			var exitErr *exec.ExitError
+			if !errors.As(enabledErr, &exitErr) {
+				return false, fmt.Errorf("check %s enabled state: %w", unit, enabledErr)
+			}
+		}
+		return strings.TrimSpace(string(enabledOut)) == "enabled", nil
+	default:
+		return false, nil
+	}
 }
 
 func systemctlRestart(unit string) error {
