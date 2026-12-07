@@ -20,7 +20,7 @@
 
 | 项目 | 固定值 |
 | --- | --- |
-| agent 版本（握手与 `User-Agent` 上报） | `0.19.0` |
+| agent 版本（握手与 `User-Agent` 上报） | `0.19.1` |
 | 控制面 API | `nanmonee-node-v1`，端点 `/api/node/v1/{handshake,config,users,report}` |
 | 内核 | sing-box `v1.14.4`（提交 `c005f35300ce76427dc285481ec5695f5b179cd2`）加本仓四份补丁 |
 | QUIC 栈 | sing-quic 提交 `7e0a5869a5f49ed0a685143345dfda0448bbc708` 加两份补丁 |
@@ -34,6 +34,8 @@
 Agent 0.18.0 增加远程二进制规则集和 `X-Nanmonee-Rule-Set-Protocol: nanmonee-rule-set-v1`，对应面板提交 `e3f02dbb1fafaf0140b89b7d9012b77114c1383d`。
 
 Agent 0.19.0 增加 VPS 直连出口 14 项服务解锁与地区判断（`unlock_protocol: nanmonee-unlock-v1`、`GET/POST /api/node/v1/unlock`），按 VPS 选单个在线代表节点异步探测上报，对应面板提交 `d2af029958b15302374d79762fe3ec2b27b5cbac`。
+
+Agent 0.19.1 修复升级器误拉起已停用单元与冷启动 403 重启风暴（`nanmonee-node-updater` 跳过非运行/已禁用单元，`nanmonee-node` 冷启动收到 401/403 时保持代理关闭并按 60 秒间隔重试，同时同步了 Claude Code 解锁文案更新），对应面板提交 `f0a39a8b141a1eb247c19e1b085c3f155cf41116`。
 
 ## 构建
 
