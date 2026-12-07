@@ -7,14 +7,12 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SING_BOX_SOURCE = ROOT / ".cache/sing-box-v1.14.4"
-SING_BOX_PATCHES = ROOT.parent / "patches/sing-box-v1.14.4"
-SING_QUIC_SOURCE = ROOT / ".cache/sing-quic-7e0a5869a5f4"
-SING_QUIC_PATCHES = ROOT.parent / "patches/sing-quic-7e0a5869a5f4"
+SING_BOX_SOURCE = ROOT / ".cache/sing-box-v1.14.8"
+SING_BOX_PATCHES = ROOT.parent / "patches/sing-box-v1.14.8"
+SING_QUIC_SOURCE = ROOT / ".cache/sing-quic-9b628e33ef1b"
+SING_QUIC_PATCHES = ROOT.parent / "patches/sing-quic-9b628e33ef1b"
 SING_ANYTLS_SOURCE = ROOT / ".cache/sing-anytls-130d2e61b889"
 SING_ANYTLS_PATCHES = ROOT.parent / "patches/sing-anytls-130d2e61b889"
-SING_VMESS_SOURCE = ROOT / ".cache/sing-vmess-a0c58542bd9d"
-SING_VMESS_PATCHES = ROOT.parent / "patches/sing-vmess-a0c58542bd9d"
 
 
 class PrepareTests(unittest.TestCase):
@@ -22,16 +20,14 @@ class PrepareTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="nanmonee-prepare-test-")
         self.addCleanup(self.temporary.cleanup)
         root = Path(self.temporary.name)
-        self.sing_box = root / "node/.cache/sing-box-v1.14.4"
-        self.sing_quic = root / "node/.cache/sing-quic-7e0a5869a5f4"
+        self.sing_box = root / "node/.cache/sing-box-v1.14.8"
+        self.sing_quic = root / "node/.cache/sing-quic-9b628e33ef1b"
         self.sing_anytls = root / "node/.cache/sing-anytls-130d2e61b889"
-        self.sing_vmess = root / "node/.cache/sing-vmess-a0c58542bd9d"
         scripts = root / "node/scripts"
-        sing_box_patches = root / "patches/sing-box-v1.14.4"
-        sing_quic_patches = root / "patches/sing-quic-7e0a5869a5f4"
+        sing_box_patches = root / "patches/sing-box-v1.14.8"
+        sing_quic_patches = root / "patches/sing-quic-9b628e33ef1b"
         sing_anytls_patches = root / "patches/sing-anytls-130d2e61b889"
-        sing_vmess_patches = root / "patches/sing-vmess-a0c58542bd9d"
-        for directory in (scripts, sing_box_patches, sing_quic_patches, sing_anytls_patches, sing_vmess_patches, self.sing_box.parent):
+        for directory in (scripts, sing_box_patches, sing_quic_patches, sing_anytls_patches, self.sing_box.parent):
             directory.mkdir(parents=True)
         self.script = scripts / "prepare.sh"
         shutil.copy2(ROOT / "scripts/prepare.sh", self.script)
@@ -48,8 +44,6 @@ class PrepareTests(unittest.TestCase):
             shutil.copy2(SING_QUIC_PATCHES / name, sing_quic_patches / name)
         for name in ["0001-anytls-hot-update.patch", "0002-client-hook-race.patch", "0003-session-identity-and-close-hooks.patch", "patched-files.sha256"]:
             shutil.copy2(SING_ANYTLS_PATCHES / name, sing_anytls_patches / name)
-        for name in ["0001-xudp-response-headroom.patch", "patched-files.sha256"]:
-            shutil.copy2(SING_VMESS_PATCHES / name, sing_vmess_patches / name)
         subprocess.run(
             ["git", "clone", "--no-hardlinks", "--quiet", str(SING_BOX_SOURCE), str(self.sing_box)],
             check=True, capture_output=True, text=True,
@@ -60,10 +54,6 @@ class PrepareTests(unittest.TestCase):
         )
         subprocess.run(
             ["git", "clone", "--no-hardlinks", "--quiet", str(SING_ANYTLS_SOURCE), str(self.sing_anytls)],
-            check=True, capture_output=True, text=True,
-        )
-        subprocess.run(
-            ["git", "clone", "--no-hardlinks", "--quiet", str(SING_VMESS_SOURCE), str(self.sing_vmess)],
             check=True, capture_output=True, text=True,
         )
 
@@ -115,11 +105,13 @@ class PrepareTests(unittest.TestCase):
                 "protocol/anytls/nanmonee_hot_update_test.go",
                 "protocol/tuic/inbound.go",
                 "protocol/tuic/nanmonee_hot_update_test.go",
+                "route/rule/rule_set_remote.go",
             ]),
             (self.sing_quic, [
                 "hysteria2/service.go",
                 "hysteria2/service_packet.go",
                 "tuic/service.go",
+                "tuic/service_packet.go",
                 "tuic/service_test.go",
             ]),
             (self.sing_anytls, [
@@ -130,7 +122,6 @@ class PrepareTests(unittest.TestCase):
                 "service_test.go",
                 "session/hook_test.go",
             ]),
-            (self.sing_vmess, ["mux.go", "mux_xudp_test.go"]),
         ):
             for name in names:
                 with self.subTest(name=name):
@@ -163,7 +154,7 @@ class PrepareTests(unittest.TestCase):
 
     def test_other_tracked_changes_are_rejected(self):
         self.assert_prepared()
-        for tree in (self.sing_box, self.sing_quic, self.sing_anytls, self.sing_vmess):
+        for tree in (self.sing_box, self.sing_quic, self.sing_anytls):
             with self.subTest(tree=tree.name):
                 path = tree / "go.mod"
                 before = path.read_text()
@@ -174,15 +165,19 @@ class PrepareTests(unittest.TestCase):
                     path.write_text(before)
 
     def test_a_missing_hysteria2_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-box-v1.14.4/0002-hysteria2-hot-update.patch").unlink()
+        (self.sing_box.parents[2] / "patches/sing-box-v1.14.8/0002-hysteria2-hot-update.patch").unlink()
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_anytls_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-box-v1.14.4/0003-anytls-hot-update.patch").unlink()
+        (self.sing_box.parents[2] / "patches/sing-box-v1.14.8/0003-anytls-hot-update.patch").unlink()
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_tuic_inbound_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-box-v1.14.4/0004-tuic-hot-update.patch").unlink()
+        (self.sing_box.parents[2] / "patches/sing-box-v1.14.8/0004-tuic-hot-update.patch").unlink()
+        self.assertNotEqual(self.prepare().returncode, 0)
+
+    def test_a_missing_remote_rule_set_patch_is_rejected(self):
+        (self.sing_box.parents[2] / "patches/sing-box-v1.14.8/0005-remote-rule-set.patch").unlink()
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_hook_race_patch_is_rejected(self):
@@ -190,7 +185,7 @@ class PrepareTests(unittest.TestCase):
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_tuic_quic_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-quic-7e0a5869a5f4/0002-tuic-hot-update.patch").unlink()
+        (self.sing_box.parents[2] / "patches/sing-quic-9b628e33ef1b/0002-tuic-hot-update.patch").unlink()
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_anytls_followup_patch_is_rejected(self):
@@ -200,15 +195,6 @@ class PrepareTests(unittest.TestCase):
     def test_untracked_anytls_source_after_patch_is_rejected(self):
         self.assert_prepared()
         (self.sing_anytls / "session/unrecorded.go").write_text("package session\n")
-        self.assertNotEqual(self.prepare().returncode, 0)
-
-    def test_a_missing_vmess_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-vmess-a0c58542bd9d/0001-xudp-response-headroom.patch").unlink()
-        self.assertNotEqual(self.prepare().returncode, 0)
-
-    def test_untracked_vmess_source_after_patch_is_rejected(self):
-        self.assert_prepared()
-        (self.sing_vmess / "unrecorded.go").write_text("package vmess\n")
         self.assertNotEqual(self.prepare().returncode, 0)
 
 

@@ -45,8 +45,8 @@ const (
 // Kernel identity reported to the panel during the handshake. The panel does not
 // validate it today, but it makes the agent inspectable in panel-side records.
 const (
-	KernelVersion = "v1.14.4"
-	KernelCommit  = "c005f35300ce76427dc285481ec5695f5b179cd2"
+	KernelVersion = "v1.14.8"
+	KernelCommit  = "b5576563db0e9cd475f2140d40c269e99dab0085"
 )
 
 var (

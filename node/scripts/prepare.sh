@@ -2,18 +2,15 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-SOURCE="$ROOT/.cache/sing-box-v1.14.4"
-QUIC="$ROOT/.cache/sing-quic-7e0a5869a5f4"
+SOURCE="$ROOT/.cache/sing-box-v1.14.8"
+QUIC="$ROOT/.cache/sing-quic-9b628e33ef1b"
 ANYTLS="$ROOT/.cache/sing-anytls-130d2e61b889"
-VMESS="$ROOT/.cache/sing-vmess-a0c58542bd9d"
-PATCHES="$ROOT/../patches/sing-box-v1.14.4"
-QUIC_PATCHES="$ROOT/../patches/sing-quic-7e0a5869a5f4"
+PATCHES="$ROOT/../patches/sing-box-v1.14.8"
+QUIC_PATCHES="$ROOT/../patches/sing-quic-9b628e33ef1b"
 ANYTLS_PATCHES="$ROOT/../patches/sing-anytls-130d2e61b889"
-VMESS_PATCHES="$ROOT/../patches/sing-vmess-a0c58542bd9d"
-COMMIT="c005f35300ce76427dc285481ec5695f5b179cd2"
-QUIC_COMMIT="7e0a5869a5f49ed0a685143345dfda0448bbc708"
+COMMIT="b5576563db0e9cd475f2140d40c269e99dab0085"
+QUIC_COMMIT="9b628e33ef1bf1ad053671768aaddd599e8f619b"
 ANYTLS_COMMIT="130d2e61b8895727bfed4942c535e91b246a9603"
-VMESS_COMMIT="a0c58542bd9d99b00ea0c3cfacce6f03cf8a4017"
 EXPECTED_SING_BOX=" M protocol/anytls/inbound.go
  M protocol/hysteria2/inbound.go
  M protocol/tuic/inbound.go
@@ -34,8 +31,6 @@ EXPECTED_ANYTLS=" M service.go
  M session/stream.go
 ?? service_test.go
 ?? session/hook_test.go"
-EXPECTED_VMESS=" M mux.go
-?? mux_xudp_test.go"
 
 normalize_status() {
   git -C "$1" status --porcelain | while IFS= read -r LINE; do
@@ -98,7 +93,7 @@ check_checksums() {
 
 # sing-box, the pinned kernel release and its tracked patches.
 if [ ! -d "$SOURCE/.git" ]; then
-  git clone --depth 1 --branch v1.14.4 https://github.com/SagerNet/sing-box.git "$SOURCE"
+  git clone --depth 1 --branch v1.14.8 https://github.com/SagerNet/sing-box.git "$SOURCE"
 fi
 ACTUAL=$(git -C "$SOURCE" rev-parse HEAD)
 if [ "$ACTUAL" != "$COMMIT" ]; then
@@ -181,27 +176,3 @@ if [ "$(normalize_status "$ANYTLS")" != "$EXPECTED_ANYTLS" ]; then
 fi
 check_checksums "$ANYTLS" "$ANYTLS_PATCHES/patched-files.sha256"
 git -C "$ANYTLS" diff --check
-
-# sing-vmess provides the VLESS XUDP server mux. Pin the response headroom fix
-# and its regression test to the same revision selected by the node module.
-if [ ! -d "$VMESS/.git" ]; then
-  git init --quiet "$VMESS"
-  git -C "$VMESS" remote add origin https://github.com/sagernet/sing-vmess.git
-  git -C "$VMESS" fetch --depth 1 origin "$VMESS_COMMIT"
-  git -C "$VMESS" checkout --quiet "$VMESS_COMMIT"
-fi
-ACTUAL=$(git -C "$VMESS" rev-parse HEAD)
-if [ "$ACTUAL" != "$VMESS_COMMIT" ]; then
-  printf 'unexpected sing-vmess commit: %s\n' "$ACTUAL" >&2
-  exit 1
-fi
-if [ "$(normalize_status "$VMESS")" != "$EXPECTED_VMESS" ]; then
-  recover_partial "$VMESS" sing-vmess "$EXPECTED_VMESS"
-fi
-apply_patch "$VMESS" "$VMESS_PATCHES/0001-xudp-response-headroom.patch"
-if [ "$(normalize_status "$VMESS")" != "$EXPECTED_VMESS" ]; then
-  printf 'sing-vmess worktree has changes outside the fixed patch; refusing to build it\n' >&2
-  exit 1
-fi
-check_checksums "$VMESS" "$VMESS_PATCHES/patched-files.sha256"
-git -C "$VMESS" diff --check

@@ -76,7 +76,7 @@ class DeploymentAcceptanceTests(unittest.TestCase):
             def status():
                 return {
                     "apiVersion": "nanmonee-node-v1", "agentVersion": "0.10.0-n1",
-                    "coreVersion": "1.14.4", "coreCommit": "c005f35300ce76427dc285481ec5695f5b179cd2",
+                    "coreVersion": "1.14.8", "coreCommit": "b5576563db0e9cd475f2140d40c269e99dab0085",
                     "panelOwned": True, "configured": True, "state": "RUNTIME_STATE_RUNNING",
                     "supportedProtocols": ["vless"], "panel": {"host": "panel.test", "lastPullUnix": 100},
                     "runtimeId": "after" if restarted else "before", "stateRevision": 1, "authorizationSha256": "auth",

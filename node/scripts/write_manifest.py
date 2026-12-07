@@ -7,7 +7,7 @@ date. This script walks the trees the manifest must cover and prints the maps,
 and --check fails when a manifest no longer matches the checkout.
 
 After the node repository split this script describes only this repository: the
-Go module, its scripts, the deploy notes and the four fixed patch sets. The
+Go module, its scripts, the deploy notes and the three fixed patch sets. The
 panel it talks to is a separate repository, so a manifest records the panel
 commit it was verified against as a plain field instead of a file map; the old
 build-*.json files stay in the panel repository and are never rewritten here.
@@ -40,10 +40,9 @@ SOURCE_TREES = {
     "node/internal": {".go"},
     "node/scripts": {".sh", ".py"},
     "node/deploy": {".md"},
-    "patches/sing-box-v1.14.4": {".patch", ".sha256"},
-    "patches/sing-quic-7e0a5869a5f4": {".patch", ".sha256"},
+    "patches/sing-box-v1.14.8": {".patch", ".sha256"},
+    "patches/sing-quic-9b628e33ef1b": {".patch", ".sha256"},
     "patches/sing-anytls-130d2e61b889": {".patch", ".sha256"},
-    "patches/sing-vmess-a0c58542bd9d": {".patch", ".sha256"},
 }
 INPUT_FILES = {
     "go_mod_sha256": "node/go.mod",
@@ -57,14 +56,14 @@ INPUT_FILES = {
     "kernel_test_sha256": "node/scripts/test_kernels.sh",
     "manifest_script_sha256": "node/scripts/write_manifest.py",
 }
-DEPENDENCIES = ("core", "quic", "anytls", "vmess")
+DEPENDENCIES = ("core", "quic", "anytls")
 PANEL_ROLE = "migration-origin"
 ARTIFACTS = (
     ("node/.build/nanmonee-node", "nanmonee-node"),
     ("node/.build/nanmonee-nodectl", "nanmonee-nodectl"),
     ("node/.build/nanmonee-node-updater", "nanmonee-node-updater"),
 )
-AGENT_VERSION = "0.19.1"
+AGENT_VERSION = "0.19.2"
 TOOLCHAIN = {
     "go": "1.26.8",
     "docker_image": "golang@sha256:eb36c1664dd974cde625f736e02c204383deebe03977365caaec5bf49f794348",
@@ -91,28 +90,28 @@ BUILD = {
 DEFINITIONS = {
     "core": {
         "source": "https://github.com/SagerNet/sing-box",
-        "version": "v1.14.4",
-        "commit": "c005f35300ce76427dc285481ec5695f5b179cd2",
+        "version": "v1.14.8",
+        "commit": "b5576563db0e9cd475f2140d40c269e99dab0085",
         "license": "GPL-3.0-or-later",
-        "patched_files": "patches/sing-box-v1.14.4/patched-files.sha256",
-        "license_file": "patches/sing-box-v1.14.4/LICENSE",
+        "patched_files": "patches/sing-box-v1.14.8/patched-files.sha256",
+        "license_file": "patches/sing-box-v1.14.8/LICENSE",
         "patches": [
-            "patches/sing-box-v1.14.4/0001-vless-hot-update.patch",
-            "patches/sing-box-v1.14.4/0002-hysteria2-hot-update.patch",
-            "patches/sing-box-v1.14.4/0003-anytls-hot-update.patch",
-            "patches/sing-box-v1.14.4/0004-tuic-hot-update.patch",
-            "patches/sing-box-v1.14.4/0005-remote-rule-set.patch",
+            "patches/sing-box-v1.14.8/0001-vless-hot-update.patch",
+            "patches/sing-box-v1.14.8/0002-hysteria2-hot-update.patch",
+            "patches/sing-box-v1.14.8/0003-anytls-hot-update.patch",
+            "patches/sing-box-v1.14.8/0004-tuic-hot-update.patch",
+            "patches/sing-box-v1.14.8/0005-remote-rule-set.patch",
         ],
     },
     "quic": {
         "source": "https://github.com/sagernet/sing-quic",
-        "commit": "7e0a5869a5f49ed0a685143345dfda0448bbc708",
+        "commit": "9b628e33ef1bf1ad053671768aaddd599e8f619b",
         "license": "GPL-3.0-or-later",
-        "patched_files": "patches/sing-quic-7e0a5869a5f4/patched-files.sha256",
-        "license_file": "patches/sing-quic-7e0a5869a5f4/LICENSE",
+        "patched_files": "patches/sing-quic-9b628e33ef1b/patched-files.sha256",
+        "license_file": "patches/sing-quic-9b628e33ef1b/LICENSE",
         "patches": [
-            "patches/sing-quic-7e0a5869a5f4/0001-hysteria2-hot-update.patch",
-            "patches/sing-quic-7e0a5869a5f4/0002-tuic-hot-update.patch",
+            "patches/sing-quic-9b628e33ef1b/0001-hysteria2-hot-update.patch",
+            "patches/sing-quic-9b628e33ef1b/0002-tuic-hot-update.patch",
         ],
     },
     "anytls": {
@@ -126,17 +125,6 @@ DEFINITIONS = {
             "patches/sing-anytls-130d2e61b889/0001-anytls-hot-update.patch",
             "patches/sing-anytls-130d2e61b889/0002-client-hook-race.patch",
             "patches/sing-anytls-130d2e61b889/0003-session-identity-and-close-hooks.patch",
-        ],
-    },
-    "vmess": {
-        "source": "https://github.com/sagernet/sing-vmess",
-        "version": "v0.2.9-0.20261019223527-a0c58542bd9d",
-        "commit": "a0c58542bd9d99b00ea0c3cfacce6f03cf8a4017",
-        "license": "GPL-3.0-or-later",
-        "patched_files": "patches/sing-vmess-a0c58542bd9d/patched-files.sha256",
-        "license_file": "patches/sing-vmess-a0c58542bd9d/LICENSE",
-        "patches": [
-            "patches/sing-vmess-a0c58542bd9d/0001-xudp-response-headroom.patch",
         ],
     },
 }

@@ -355,6 +355,18 @@ type outboundPacketConn struct {
 	ruleSetRejects []adapter.Rule
 }
 
+func (c *outboundPacketConn) Upstream() any {
+	return c.PacketConn
+}
+
+func (c *outboundPacketConn) ReaderReplaceable() bool {
+	return false
+}
+
+func (c *outboundPacketConn) WriterReplaceable() bool {
+	return true
+}
+
 var errOutboundPacketRejected = errors.New("UDP destination rejected by outbound rules")
 
 func (c *outboundPacketConn) ReadPacket(buffer *buf.Buffer) (M.Socksaddr, error) {

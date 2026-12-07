@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/sagernet/sing-box/adapter"
@@ -92,4 +93,59 @@ type ruleSetTestPacketConn struct {
 
 func (c *ruleSetTestPacketConn) ReadPacket(*buf.Buffer) (M.Socksaddr, error) {
 	return c.destination, nil
+}
+
+func TestRemoteBinaryRuleSetRejects304WithoutCacheAndOversizedResponse(t *testing.T) {
+	rules, err := parseOutboundRules(`[{"action":"reject","rule_set":["guard"],"port":[443]}]`, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	startWithHandler := func(t *testing.T, handler http.HandlerFunc) error {
+		t.Helper()
+		server := httptest.NewTLSServer(handler)
+		defer server.Close()
+		raw := fmt.Sprintf(`[{"type":"remote","tag":"guard","format":"binary","url":%q}]`, server.URL+"/guard.srs")
+		sets, err := parseRemoteRuleSets(raw, rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+		sets[0].RemoteOptions.HTTPClient = &option.HTTPClientOptions{
+			OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{
+				TLS: &option.OutboundTLSOptions{Enabled: true, Certificate: []string{string(certificate)}},
+			},
+		}
+		route := outboundRoute(rules, false)
+		route.RuleSet = sets
+		tracker := withOutboundPacketRules(nil, rules)
+		instance, err := startBox(t.Context(), option.Options{
+			Route:     route,
+			Outbounds: []option.Outbound{{Type: "direct", Tag: "direct", Options: &option.DirectOutboundOptions{}}},
+		}, tracker)
+		if instance != nil {
+			_ = instance.Close()
+		}
+		return err
+	}
+
+	t.Run("rejects 304 without cached response", func(t *testing.T) {
+		err := startWithHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotModified)
+		})
+		if err == nil || !strings.Contains(err.Error(), "304 without a cached response") {
+			t.Fatalf("expected 304 guard error, got: %v", err)
+		}
+	})
+
+	t.Run("rejects oversized rule-set", func(t *testing.T) {
+		oversized := bytes.Repeat([]byte{'a'}, (16<<20)+1)
+		err := startWithHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(oversized)
+		})
+		if err == nil || !strings.Contains(err.Error(), "exceeds maximum download size") {
+			t.Fatalf("expected max download size guard error, got: %v", err)
+		}
+	})
 }

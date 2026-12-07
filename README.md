@@ -2,7 +2,7 @@
 
 面板 `arukas/nanmonee` 的 Go 节点 agent。它从面板拉取快照、把快照编译成 sing-box 内核配置、以内嵌方式运行内核，并把流量批次写回面板。
 
-本仓只包含节点侧源码：`node/`（Go 模块 `nanmonee/node`）、根 `LICENSE`，以及四套固定上游补丁 `patches/sing-box-v1.14.4`、`patches/sing-quic-7e0a5869a5f4`、`patches/sing-anytls-130d2e61b889`、`patches/sing-vmess-a0c58542bd9d`。面板侧代码（API、安装脚本、systemd 单元、配额与订阅）留在面板仓。
+本仓只包含节点侧源码：`node/`（Go 模块 `nanmonee/node`）、根 `LICENSE`，以及三套固定上游补丁 `patches/sing-box-v1.14.8`、`patches/sing-quic-9b628e33ef1b`、`patches/sing-anytls-130d2e61b889`。面板侧代码（API、安装脚本、systemd 单元、配额与订阅）留在面板仓。
 
 ## 目录
 
@@ -14,18 +14,18 @@
 | `node/internal/` | 面板客户端、gRPC 控制面、运行时、内核、流量队列、worker |
 | `node/scripts/` | 源码准备、构建、proto 生成、内核测试与清单工具 |
 | `node/deploy/README.md` | 按节点 ID 的安装、配置、证书与运维 |
-| `patches/` | 四套上游补丁与固定校验和 |
+| `patches/` | 三套上游补丁与固定校验和 |
 
 ## 版本与兼容
 
 | 项目 | 固定值 |
 | --- | --- |
-| agent 版本（握手与 `User-Agent` 上报） | `0.19.1` |
+| agent 版本（握手与 `User-Agent` 上报） | `0.19.2` |
 | 控制面 API | `nanmonee-node-v1`，端点 `/api/node/v1/{handshake,config,users,report}` |
-| 内核 | sing-box `v1.14.4`（提交 `c005f35300ce76427dc285481ec5695f5b179cd2`）加本仓四份补丁 |
-| QUIC 栈 | sing-quic 提交 `7e0a5869a5f49ed0a685143345dfda0448bbc708` 加两份补丁 |
+| 内核 | sing-box `v1.14.8`（提交 `b5576563db0e9cd475f2140d40c269e99dab0085`）加本仓五份补丁 |
+| QUIC 栈 | sing-quic 提交 `9b628e33ef1bf1ad053671768aaddd599e8f619b` 加两份补丁 |
 | AnyTLS 会话层 | sing-anytls `v0.0.11`（`130d2e61b8895727bfed4942c535e91b246a9603`）加三份补丁 |
-| VLESS 会话层 | sing-vmess `v0.2.9-0.20261019223527-a0c58542bd9d`（`a0c58542bd9d99b00ea0c3cfacce6f03cf8a4017`）加 XUDP 回包余量补丁 |
+| VLESS 会话层 | sing-vmess `v0.2.9-0.20261130040717-f97239c0f17e`（上游已支持 XUDP `FrontHeadroom`/`RearHeadroom`，无本地补丁） |
 | 协议 | VLESS（Reality + `xtls-rprx-vision`）、Hysteria2、AnyTLS、TUIC v5 |
 | 平台 | `linux/amd64`、`CGO_ENABLED=0`、`-trimpath`、`-buildvcs=false` |
 
@@ -37,16 +37,18 @@ Agent 0.19.0 增加 VPS 直连出口 14 项服务解锁与地区判断（`unlock
 
 Agent 0.19.1 修复升级器误拉起已停用单元与冷启动 403 重启风暴（`nanmonee-node-updater` 跳过非运行/已禁用单元，`nanmonee-node` 冷启动收到 401/403 时保持代理关闭并按 60 秒间隔重试，同时同步了 Claude Code 解锁文案更新），对应面板提交 `f0a39a8b141a1eb247c19e1b085c3f155cf41116`。
 
+Agent 0.19.2 将内嵌内核升级至 `sing-box v1.14.8`（`b5576563db0e`）与 `sing-quic` `9b628e33ef1b`，移除不再需要的 `sing-vmess` 本地补丁（并在 `outboundPacketConn` 补齐 `Upstream()` headroom 透传），精简 `0005-remote-rule-set.patch` 为仅保留下载超时、大小上限与无缓存 304 拒绝；面板契约不变，仍对应面板提交 `f0a39a8b141a1eb247c19e1b085c3f155cf41116`。
+
 ## 构建
 
-构建在固定 Go 镜像里进行，脚本自己校验四份上游源码与补丁，不依赖本机的 Go 工具链。需要 Docker、Python 3 和本机已安装的 [RTK](https://github.com/rtk-ai/rtk)（脚本以 `rtk` 前缀调用 `git`、`docker`、`shasum` 等命令）。
+构建在固定 Go 镜像里进行，脚本自己校验三份上游源码与补丁，不依赖本机的 Go 工具链。需要 Docker、Python 3 和本机已安装的 [RTK](https://github.com/rtk-ai/rtk)（脚本以 `rtk` 前缀调用 `git`、`docker`、`shasum` 等命令）。
 
 ```sh
 cd node
 rtk ./scripts/build.sh
 ```
 
-脚本会依次：克隆或复用 `.cache/` 下的四份上游源码树、核对完整提交、按固定顺序应用补丁、拒绝额外改动并按 `patched-files.sha256` 校验每个被改文件的内容，然后用镜像 `golang@sha256:eb36c1664dd974cde625f736e02c204383deebe03977365caaec5bf49f794348` 以 `with_quic with_utls with_wireguard with_gvisor` 标签构建：
+脚本会依次：克隆或复用 `.cache/` 下的三份上游源码树、核对完整提交、按固定顺序应用补丁、拒绝额外改动并按 `patched-files.sha256` 校验每个被改文件的内容，然后用镜像 `golang@sha256:eb36c1664dd974cde625f736e02c204383deebe03977365caaec5bf49f794348` 以 `with_quic with_utls with_wireguard with_gvisor` 标签构建：
 
 - `.build/nanmonee-node`
 - `.build/nanmonee-nodectl`
@@ -61,7 +63,7 @@ rtk ./scripts/generate-proto.sh   # 与已提交的 api/node/v1/*.go 逐字节�
 rtk ./scripts/test_kernels.sh     # 运行补丁自带的内核测试
 ```
 
-`test_kernels.sh` 会从主 `node` 模块显式运行 `TestServerMuxPacketConnWritePacketWithoutHeadroom`，再运行 sing-vmess 全量 race 测试，确保测试使用生产实际选择的 sing 依赖。
+`test_kernels.sh` 会从主 `node` 模块运行上游 `sing-vmess` 的全量 race 测试，确保测试使用生产实际选择的 `sing` 与 `sing-vmess` 依赖。
 
 ## 清单
 
@@ -72,7 +74,7 @@ rtk python3 node/scripts/write_manifest.py            # 打印 JSON 映射
 rtk python3 node/scripts/write_manifest.py --check MANIFEST
 ```
 
-清单记录本仓提交、面板基线提交、四套固定依赖与补丁和许可证摘要、构建参数，以及两个产物的 SHA-256。面板联调结果只记录所用的面板提交，不复制面板文件指纹；面板仓里的历史 `build-*.json` 保持原样，不在本仓重写。
+清单记录本仓提交、面板基线提交、三套固定依赖与补丁和许可证摘要、构建参数，以及两个产物的 SHA-256。面板联调结果只记录所用的面板提交，不复制面板文件指纹；面板仓里的历史 `build-*.json` 保持原样，不在本仓重写。
 
 `build.sh` 在设置 `NANMONEE_MANIFEST` 时会先跑 `--check`，清单与当前检出不符即拒绝出包。
 
@@ -102,6 +104,6 @@ systemd 单元模板的唯一源码仍在面板仓的 `resources/deploy/nanmonee
 
 ## 许可
 
-本仓根 `LICENSE` 为 MIT，覆盖节点自有源码。四套上游补丁各自保留原许可证：sing-box、sing-quic 与 sing-vmess 为 GPL-3.0-or-later，sing-anytls 为 MIT，随补丁放在 `patches/*/LICENSE`，其摘要由清单校验。
+本仓根 `LICENSE` 为 MIT，覆盖节点自有源码。三套上游补丁各自保留原许可证：sing-box 与 sing-quic 为 GPL-3.0-or-later，sing-anytls 为 MIT，随补丁放在 `patches/*/LICENSE`，其摘要由清单校验。
 
 产物内嵌 GPL 内核，分发二进制时须同时向接收者提供可取得的对应源码和构建材料（补丁、上游提交与构建参数即本仓内容与清单记录），参照 [GPLv3 第 6 节](https://www.gnu.org/licenses/gpl-3.0.en.html#section6)。

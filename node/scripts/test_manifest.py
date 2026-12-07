@@ -31,20 +31,20 @@ spec.loader.exec_module(manifest)
 DEPENDENCIES = {
     "core": {
         "source": "https://github.com/SagerNet/sing-box",
-        "version": "v1.14.4",
-        "commit": "c005f35300ce76427dc285481ec5695f5b179cd2",
+        "version": "v1.14.8",
+        "commit": "b5576563db0e9cd475f2140d40c269e99dab0085",
         "license": "GPL-3.0-or-later",
-        "patches": ["patches/sing-box-v1.14.4/0001-vless-hot-update.patch"],
-        "patched_files": "patches/sing-box-v1.14.4/patched-files.sha256",
-        "license_file": "patches/sing-box-v1.14.4/LICENSE",
+        "patches": ["patches/sing-box-v1.14.8/0001-vless-hot-update.patch"],
+        "patched_files": "patches/sing-box-v1.14.8/patched-files.sha256",
+        "license_file": "patches/sing-box-v1.14.8/LICENSE",
     },
     "quic": {
         "source": "https://github.com/sagernet/sing-quic",
-        "commit": "7e0a5869a5f49ed0a685143345dfda0448bbc708",
+        "commit": "9b628e33ef1bf1ad053671768aaddd599e8f619b",
         "license": "GPL-3.0-or-later",
-        "patches": ["patches/sing-quic-7e0a5869a5f4/0001-hysteria2-hot-update.patch"],
-        "patched_files": "patches/sing-quic-7e0a5869a5f4/patched-files.sha256",
-        "license_file": "patches/sing-quic-7e0a5869a5f4/LICENSE",
+        "patches": ["patches/sing-quic-9b628e33ef1b/0001-hysteria2-hot-update.patch"],
+        "patched_files": "patches/sing-quic-9b628e33ef1b/patched-files.sha256",
+        "license_file": "patches/sing-quic-9b628e33ef1b/LICENSE",
     },
     "anytls": {
         "source": "https://github.com/anytls/sing-anytls",
@@ -54,15 +54,6 @@ DEPENDENCIES = {
         "patches": ["patches/sing-anytls-130d2e61b889/0001-anytls-hot-update.patch"],
         "patched_files": "patches/sing-anytls-130d2e61b889/patched-files.sha256",
         "license_file": "patches/sing-anytls-130d2e61b889/LICENSE",
-    },
-    "vmess": {
-        "source": "https://github.com/sagernet/sing-vmess",
-        "version": "v0.2.9-0.20261019223527-a0c58542bd9d",
-        "commit": "a0c58542bd9d99b00ea0c3cfacce6f03cf8a4017",
-        "license": "GPL-3.0-or-later",
-        "patches": ["patches/sing-vmess-a0c58542bd9d/0001-xudp-response-headroom.patch"],
-        "patched_files": "patches/sing-vmess-a0c58542bd9d/patched-files.sha256",
-        "license_file": "patches/sing-vmess-a0c58542bd9d/LICENSE",
     },
 }
 BUILT_ARTIFACTS = ("node/.build/nanmonee-node", "node/.build/nanmonee-nodectl")

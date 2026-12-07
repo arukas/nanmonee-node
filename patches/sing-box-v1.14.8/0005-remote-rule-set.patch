@@ -1,0 +1,39 @@
+diff --git a/route/rule/rule_set_remote.go b/route/rule/rule_set_remote.go
+index a3d8bca..f595225 100644
+--- a/route/rule/rule_set_remote.go
++++ b/route/rule/rule_set_remote.go
+@@ -229,6 +229,9 @@ func (s *RemoteRuleSet) updateOnce() {
+ }
+ 
+ func (s *RemoteRuleSet) fetch(ctx context.Context, isStart bool) error {
++	const maxDownloadBytes = 16 << 20
++	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
++	defer cancel()
+ 	s.logger.Debug("updating rule-set ", s.tag, " from URL: ", s.url)
+ 	request, err := http.NewRequest("GET", s.url, nil)
+ 	if err != nil {
+@@ -248,6 +251,9 @@ func (s *RemoteRuleSet) fetch(ctx context.Context, isStart bool) error {
+ 	switch response.StatusCode {
+ 	case http.StatusOK:
+ 	case http.StatusNotModified:
++		if s.lastEtag == "" {
++			return E.New("rule-set returned 304 without a cached response")
++		}
+ 		s.lastUpdated = time.Now()
+ 		if s.cacheFile != nil {
+ 			savedRuleSet := s.cacheFile.LoadRuleSet(s.tag)
+@@ -266,10 +272,13 @@ func (s *RemoteRuleSet) fetch(ctx context.Context, isStart bool) error {
+ 	default:
+ 		return E.New("unexpected status: ", response.Status)
+ 	}
+-	content, err := io.ReadAll(response.Body)
++	content, err := io.ReadAll(io.LimitReader(response.Body, maxDownloadBytes+1))
+ 	if err != nil {
+ 		return err
+ 	}
++	if len(content) > maxDownloadBytes {
++		return E.New("rule-set exceeds maximum download size")
++	}
+ 	err = s.loadBytes(content)
+ 	if err != nil {
+ 		return err

@@ -13,7 +13,7 @@ import (
 
 // Version is the updater's own version, reported to the panel so an operator can
 // tell which hosts still run an updater that predates a change.
-const Version = "0.19.1"
+const Version = "0.19.2"
 
 // nodeUnitPrefix is the systemd instance prefix the installer creates.
 const nodeUnitPrefix = "nanmonee-node@"
