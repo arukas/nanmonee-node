@@ -40,6 +40,9 @@ const (
 	systemReportInterval = 60 * time.Second
 	// unlockRunTimeout bounds one full 14-service unlock run in the background.
 	unlockRunTimeout = 45 * time.Second
+	// startupRejectedRetryInterval controls how often a node whose panel
+	// rejected it during cold start retries instead of crash-looping via systemd.
+	startupRejectedRetryInterval = 60 * time.Second
 )
 
 // Observer exposes the worker's own view for the control plane status message.
@@ -66,9 +69,10 @@ type Worker struct {
 	spool   *traffic.Spool
 	certs   *certstore.Store
 
-	pullInterval   time.Duration
-	pushInterval   time.Duration
-	sampleInterval time.Duration
+	pullInterval          time.Duration
+	pushInterval          time.Duration
+	sampleInterval        time.Duration
+	rejectedRetryInterval time.Duration
 
 	mu         sync.Mutex
 	rejected   bool
@@ -119,15 +123,16 @@ func New(options Options) (*Worker, error) {
 		return nil, errors.New("the panel worker requires a client, a runtime, a traffic spool, and a certificate store")
 	}
 	return &Worker{
-		client:         options.Client,
-		runtime:        options.Runtime,
-		spool:          options.Spool,
-		certs:          options.Certificates,
-		pullInterval:   DefaultPullInterval,
-		pushInterval:   DefaultPushInterval,
-		sampleInterval: DefaultSampleInterval,
-		sysinfo:        sysinfo.New(panel.AgentVersion, panel.KernelVersion, panel.KernelCommit),
-		unlock:         unlock.NewChecker(panel.AgentVersion),
+		client:                options.Client,
+		runtime:               options.Runtime,
+		spool:                 options.Spool,
+		certs:                 options.Certificates,
+		pullInterval:          DefaultPullInterval,
+		pushInterval:          DefaultPushInterval,
+		sampleInterval:        DefaultSampleInterval,
+		rejectedRetryInterval: startupRejectedRetryInterval,
+		sysinfo:               sysinfo.New(panel.AgentVersion, panel.KernelVersion, panel.KernelCommit),
+		unlock:                unlock.NewChecker(panel.AgentVersion),
 	}, nil
 }
 
@@ -160,11 +165,7 @@ func (w *Worker) setError(err error) {
 // Run performs the handshake and then services the pull, sample, and push
 // schedules until ctx is canceled. It never returns a nil error silently.
 func (w *Worker) Run(ctx context.Context) error {
-	if err := w.handshake(ctx); err != nil {
-		return err
-	}
-	if err := w.sync(ctx, true); err != nil {
-		// The first snapshot must succeed; otherwise the node stays closed.
+	if stopped, err := w.bootstrap(ctx); err != nil || stopped {
 		return err
 	}
 
@@ -208,13 +209,47 @@ func (w *Worker) Run(ctx context.Context) error {
 	}
 }
 
+// bootstrap runs the initial handshake and first snapshot. An explicit panel
+// rejection (e.g. a disabled node receiving 403) keeps the proxy closed and
+// retries slowly instead of exiting into a systemd restart storm.
+func (w *Worker) bootstrap(ctx context.Context) (bool, error) {
+	loggedRejection := false
+	for {
+		err := w.handshake(ctx)
+		if err == nil {
+			err = w.sync(ctx, true)
+		}
+		if err == nil {
+			return false, nil
+		}
+		if !errors.Is(err, panel.ErrRejected) {
+			return false, err
+		}
+		if !loggedRejection {
+			log.Printf("panel rejected node during startup; staying closed and retrying every %s: %v", w.rejectedRetryInterval, err)
+			loggedRejection = true
+		}
+		timer := time.NewTimer(w.rejectedRetryInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return true, w.shutdown()
+		case <-timer.C:
+		}
+	}
+}
+
 func (w *Worker) handshake(ctx context.Context) error {
 	requestCtx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	negotiated, err := w.client.Handshake(requestCtx)
 	if err != nil {
-		w.setError(err)
-		return fmt.Errorf("panel handshake: %w", err)
+		wrapped := fmt.Errorf("panel handshake: %w", err)
+		if errors.Is(err, panel.ErrRejected) {
+			return w.handleFailure(wrapped)
+		}
+		w.setError(wrapped)
+		return wrapped
 	}
 	if negotiated.Settings.PullInterval > 0 {
 		w.pullInterval = time.Duration(negotiated.Settings.PullInterval) * time.Second
@@ -258,6 +293,7 @@ func (w *Worker) sync(ctx context.Context, initial bool) error {
 func (w *Worker) handleFailure(err error) error {
 	if errors.Is(err, panel.ErrRejected) {
 		w.mu.Lock()
+		wasRejected := w.rejected
 		w.rejected = true
 		w.configETag = ""
 		w.usersETag = ""
@@ -268,7 +304,9 @@ func (w *Worker) handleFailure(err error) error {
 			err = errors.Join(err, fmt.Errorf("revoke after panel rejection: %w", revokeErr))
 		}
 		w.setError(err)
-		log.Printf("panel rejected this node; authorization revoked, queued traffic retained: %v", err)
+		if !wasRejected {
+			log.Printf("panel rejected this node; authorization revoked, queued traffic retained: %v", err)
+		}
 		return err
 	}
 	if errors.Is(err, panel.ErrIncompatible) {
