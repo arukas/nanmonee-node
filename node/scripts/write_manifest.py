@@ -40,8 +40,8 @@ SOURCE_TREES = {
     "node/internal": {".go"},
     "node/scripts": {".sh", ".py"},
     "node/deploy": {".md"},
-    "patches/sing-box-v1.14.8": {".patch", ".sha256"},
-    "patches/sing-quic-9b628e33ef1b": {".patch", ".sha256"},
+    "patches/sing-box-v1.14.11": {".patch", ".sha256"},
+    "patches/sing-quic-4e091c605615": {".patch", ".sha256"},
     "patches/sing-anytls-130d2e61b889": {".patch", ".sha256"},
 }
 INPUT_FILES = {
@@ -63,7 +63,7 @@ ARTIFACTS = (
     ("node/.build/nanmonee-nodectl", "nanmonee-nodectl"),
     ("node/.build/nanmonee-node-updater", "nanmonee-node-updater"),
 )
-AGENT_VERSION = "0.19.2"
+AGENT_VERSION = "0.19.3"
 TOOLCHAIN = {
     "go": "1.26.8",
     "docker_image": "golang@sha256:eb36c1664dd974cde625f736e02c204383deebe03977365caaec5bf49f794348",
@@ -90,28 +90,28 @@ BUILD = {
 DEFINITIONS = {
     "core": {
         "source": "https://github.com/SagerNet/sing-box",
-        "version": "v1.14.8",
-        "commit": "b5576563db0e9cd475f2140d40c269e99dab0085",
+        "version": "v1.14.11",
+        "commit": "dd41fd809165ededc39f55d8017713cc7a223b30",
         "license": "GPL-3.0-or-later",
-        "patched_files": "patches/sing-box-v1.14.8/patched-files.sha256",
-        "license_file": "patches/sing-box-v1.14.8/LICENSE",
+        "patched_files": "patches/sing-box-v1.14.11/patched-files.sha256",
+        "license_file": "patches/sing-box-v1.14.11/LICENSE",
         "patches": [
-            "patches/sing-box-v1.14.8/0001-vless-hot-update.patch",
-            "patches/sing-box-v1.14.8/0002-hysteria2-hot-update.patch",
-            "patches/sing-box-v1.14.8/0003-anytls-hot-update.patch",
-            "patches/sing-box-v1.14.8/0004-tuic-hot-update.patch",
-            "patches/sing-box-v1.14.8/0005-remote-rule-set.patch",
+            "patches/sing-box-v1.14.11/0001-vless-hot-update.patch",
+            "patches/sing-box-v1.14.11/0002-hysteria2-hot-update.patch",
+            "patches/sing-box-v1.14.11/0003-anytls-hot-update.patch",
+            "patches/sing-box-v1.14.11/0004-tuic-hot-update.patch",
+            "patches/sing-box-v1.14.11/0005-remote-rule-set.patch",
         ],
     },
     "quic": {
         "source": "https://github.com/sagernet/sing-quic",
-        "commit": "9b628e33ef1bf1ad053671768aaddd599e8f619b",
+        "commit": "4e091c6056158a16dc623e6be8366ccdeb91a962",
         "license": "GPL-3.0-or-later",
-        "patched_files": "patches/sing-quic-9b628e33ef1b/patched-files.sha256",
-        "license_file": "patches/sing-quic-9b628e33ef1b/LICENSE",
+        "patched_files": "patches/sing-quic-4e091c605615/patched-files.sha256",
+        "license_file": "patches/sing-quic-4e091c605615/LICENSE",
         "patches": [
-            "patches/sing-quic-9b628e33ef1b/0001-hysteria2-hot-update.patch",
-            "patches/sing-quic-9b628e33ef1b/0002-tuic-hot-update.patch",
+            "patches/sing-quic-4e091c605615/0001-hysteria2-hot-update.patch",
+            "patches/sing-quic-4e091c605615/0002-tuic-hot-update.patch",
         ],
     },
     "anytls": {

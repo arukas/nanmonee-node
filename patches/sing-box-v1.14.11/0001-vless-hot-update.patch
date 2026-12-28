@@ -1,5 +1,5 @@
 diff --git a/protocol/vless/inbound.go b/protocol/vless/inbound.go
-index 80bb10f..b2c0675 100644
+index 99c069c..ce48397 100644
 --- a/protocol/vless/inbound.go
 +++ b/protocol/vless/inbound.go
 @@ -4,6 +4,7 @@ import (

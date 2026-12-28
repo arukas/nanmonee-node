@@ -2,14 +2,14 @@
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-SOURCE="$ROOT/.cache/sing-box-v1.14.8"
-QUIC="$ROOT/.cache/sing-quic-9b628e33ef1b"
+SOURCE="$ROOT/.cache/sing-box-v1.14.11"
+QUIC="$ROOT/.cache/sing-quic-4e091c605615"
 ANYTLS="$ROOT/.cache/sing-anytls-130d2e61b889"
-PATCHES="$ROOT/../patches/sing-box-v1.14.8"
-QUIC_PATCHES="$ROOT/../patches/sing-quic-9b628e33ef1b"
+PATCHES="$ROOT/../patches/sing-box-v1.14.11"
+QUIC_PATCHES="$ROOT/../patches/sing-quic-4e091c605615"
 ANYTLS_PATCHES="$ROOT/../patches/sing-anytls-130d2e61b889"
-COMMIT="b5576563db0e9cd475f2140d40c269e99dab0085"
-QUIC_COMMIT="9b628e33ef1bf1ad053671768aaddd599e8f619b"
+COMMIT="dd41fd809165ededc39f55d8017713cc7a223b30"
+QUIC_COMMIT="4e091c6056158a16dc623e6be8366ccdeb91a962"
 ANYTLS_COMMIT="130d2e61b8895727bfed4942c535e91b246a9603"
 EXPECTED_SING_BOX=" M protocol/anytls/inbound.go
  M protocol/hysteria2/inbound.go
@@ -93,7 +93,7 @@ check_checksums() {
 
 # sing-box, the pinned kernel release and its tracked patches.
 if [ ! -d "$SOURCE/.git" ]; then
-  git clone --depth 1 --branch v1.14.8 https://github.com/SagerNet/sing-box.git "$SOURCE"
+  git clone --depth 1 --branch v1.14.11 https://github.com/SagerNet/sing-box.git "$SOURCE"
 fi
 ACTUAL=$(git -C "$SOURCE" rev-parse HEAD)
 if [ "$ACTUAL" != "$COMMIT" ]; then

@@ -110,7 +110,7 @@ func TestGRPCAuthenticationAndSafeStatus(t *testing.T) {
 		t.Fatalf("wrong secret returned %v", err)
 	}
 	current := getStatus(t, client)
-	if current.AgentVersion == "" || current.ApiVersion != "nanmonee-node-v1" || current.CoreVersion != "v1.14.8" || current.CoreCommit != "b5576563db0e9cd475f2140d40c269e99dab0085" || len(current.SupportedProtocols) != 1 || current.SupportedProtocols[0] != "vless" {
+	if current.AgentVersion == "" || current.ApiVersion != "nanmonee-node-v1" || current.CoreVersion != "v1.14.11" || current.CoreCommit != "dd41fd809165ededc39f55d8017713cc7a223b30" || len(current.SupportedProtocols) != 1 || current.SupportedProtocols[0] != "vless" {
 		t.Fatalf("unexpected version status: %+v", current)
 	}
 	encoded, err := protojson.Marshal(current)
