@@ -12,13 +12,13 @@ WORK="$ROOT/.build/kernel-tests"
 "$ROOT/scripts/prepare.sh"
 rm -rf "$WORK"
 mkdir -p "$ROOT/.build"
-cp -a "$ROOT/.cache/sing-box-v1.14.11" "$WORK"
+cp -a "$ROOT/.cache/sing-box-v1.14.12" "$WORK"
 
 docker run --rm -v "$ROOT:/src" -w /src/.build/kernel-tests \
   -e GOTOOLCHAIN=local -e GOMODCACHE=/src/.cache/gomod -e GOCACHE=/src/.cache/go-build "$IMAGE" \
-  sh -c 'go mod edit -replace=github.com/sagernet/sing-quic=/src/.cache/sing-quic-4e091c605615 -replace=github.com/anytls/sing-anytls=/src/.cache/sing-anytls-130d2e61b889 && go test -race -count=1 -p=2 -tags "with_quic with_utls" ./protocol/vless/ ./protocol/hysteria2/ ./protocol/anytls/ ./protocol/tuic/'
+  sh -c 'go mod edit -replace=github.com/sagernet/sing-quic=/src/.cache/sing-quic-bde8d2c8158b -replace=github.com/anytls/sing-anytls=/src/.cache/sing-anytls-130d2e61b889 && go test -race -count=1 -p=2 -tags "with_quic with_utls" ./protocol/vless/ ./protocol/hysteria2/ ./protocol/anytls/ ./protocol/tuic/'
 
-docker run --rm -v "$ROOT:/src" -w /src/.cache/sing-quic-4e091c605615 \
+docker run --rm -v "$ROOT:/src" -w /src/.cache/sing-quic-bde8d2c8158b \
   -e GOTOOLCHAIN=local -e GOMODCACHE=/src/.cache/gomod -e GOCACHE=/src/.cache/go-build "$IMAGE" \
   go test -race -count=1 -p=2 ./hysteria2/ ./tuic/
 

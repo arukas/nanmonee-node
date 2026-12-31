@@ -6,9 +6,9 @@ require (
 	github.com/anytls/sing-anytls v0.0.11
 	github.com/gofrs/uuid/v5 v5.5.1
 	github.com/sagernet/sing v0.9.7-0.20261215065025-7151e5119da6
-	github.com/sagernet/sing-box v1.14.11
-	github.com/sagernet/sing-quic v0.7.2-0.20261222105445-4e091c605615
-	github.com/sagernet/sing-tun v0.9.7-0.20261215065133-72d5a0b1f096
+	github.com/sagernet/sing-box v1.14.12
+	github.com/sagernet/sing-quic v0.7.2-0.20261225235405-bde8d2c8158b
+	github.com/sagernet/sing-tun v0.9.7-0.20261226025414-09853d2cb194
 	golang.org/x/net v0.58.0
 	google.golang.org/grpc v1.79.1
 	google.golang.org/protobuf v1.36.11
@@ -137,7 +137,7 @@ require (
 	github.com/sagernet/sing-usbip v0.0.0-20261215065319-9b98aa2e5327 // indirect
 	github.com/sagernet/sing-vmess v0.2.9-0.20261222105445-389585b06e6f // indirect
 	github.com/sagernet/smux v1.5.50-sing-box-mod.1 // indirect
-	github.com/sagernet/tailscale v1.102.1-sing-box-1.14-mod.5.0.20261213132550-c303525bc0f0 // indirect
+	github.com/sagernet/tailscale v1.102.1-sing-box-1.14-mod.5.0.20261224081547-4fb5ace8dccd // indirect
 	github.com/sagernet/wireguard-go v0.0.8-0.20261213132849-e688beddfd07 // indirect
 	github.com/sagernet/ws v0.0.0-20231204124109-acfe8907c854 // indirect
 	github.com/smallstep/pkcs7 v0.1.1 // indirect
@@ -175,8 +175,8 @@ require (
 	zombiezen.com/go/capnproto2 v2.18.2+incompatible // indirect
 )
 
-replace github.com/sagernet/sing-box => ./.cache/sing-box-v1.14.11
+replace github.com/sagernet/sing-box => ./.cache/sing-box-v1.14.12
 
-replace github.com/sagernet/sing-quic => ./.cache/sing-quic-4e091c605615
+replace github.com/sagernet/sing-quic => ./.cache/sing-quic-bde8d2c8158b
 
 replace github.com/anytls/sing-anytls => ./.cache/sing-anytls-130d2e61b889

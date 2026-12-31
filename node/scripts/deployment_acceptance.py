@@ -151,7 +151,7 @@ class DeploymentAcceptance:
         status = self.status()
         if status["apiVersion"] != "nanmonee-node-v1":
             raise RuntimeError("unexpected API protocol")
-        if status["coreCommit"] != "dd41fd809165ededc39f55d8017713cc7a223b30":
+        if status["coreCommit"] != "68c269c0f816ab3740a29f8531ba544e56694506":
             raise RuntimeError("unexpected kernel commit")
         if not status["panelOwned"]:
             raise RuntimeError("the runtime does not report panel ownership")

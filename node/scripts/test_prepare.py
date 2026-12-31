@@ -7,10 +7,10 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SING_BOX_SOURCE = ROOT / ".cache/sing-box-v1.14.11"
-SING_BOX_PATCHES = ROOT.parent / "patches/sing-box-v1.14.11"
-SING_QUIC_SOURCE = ROOT / ".cache/sing-quic-4e091c605615"
-SING_QUIC_PATCHES = ROOT.parent / "patches/sing-quic-4e091c605615"
+SING_BOX_SOURCE = ROOT / ".cache/sing-box-v1.14.12"
+SING_BOX_PATCHES = ROOT.parent / "patches/sing-box-v1.14.12"
+SING_QUIC_SOURCE = ROOT / ".cache/sing-quic-bde8d2c8158b"
+SING_QUIC_PATCHES = ROOT.parent / "patches/sing-quic-bde8d2c8158b"
 SING_ANYTLS_SOURCE = ROOT / ".cache/sing-anytls-130d2e61b889"
 SING_ANYTLS_PATCHES = ROOT.parent / "patches/sing-anytls-130d2e61b889"
 
@@ -20,12 +20,12 @@ class PrepareTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="nanmonee-prepare-test-")
         self.addCleanup(self.temporary.cleanup)
         root = Path(self.temporary.name)
-        self.sing_box = root / "node/.cache/sing-box-v1.14.11"
-        self.sing_quic = root / "node/.cache/sing-quic-4e091c605615"
+        self.sing_box = root / "node/.cache/sing-box-v1.14.12"
+        self.sing_quic = root / "node/.cache/sing-quic-bde8d2c8158b"
         self.sing_anytls = root / "node/.cache/sing-anytls-130d2e61b889"
         scripts = root / "node/scripts"
-        sing_box_patches = root / "patches/sing-box-v1.14.11"
-        sing_quic_patches = root / "patches/sing-quic-4e091c605615"
+        sing_box_patches = root / "patches/sing-box-v1.14.12"
+        sing_quic_patches = root / "patches/sing-quic-bde8d2c8158b"
         sing_anytls_patches = root / "patches/sing-anytls-130d2e61b889"
         for directory in (scripts, sing_box_patches, sing_quic_patches, sing_anytls_patches, self.sing_box.parent):
             directory.mkdir(parents=True)
@@ -165,19 +165,19 @@ class PrepareTests(unittest.TestCase):
                     path.write_text(before)
 
     def test_a_missing_hysteria2_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-box-v1.14.11/0002-hysteria2-hot-update.patch").unlink()
+        (self.sing_box.parents[2] / "patches/sing-box-v1.14.12/0002-hysteria2-hot-update.patch").unlink()
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_anytls_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-box-v1.14.11/0003-anytls-hot-update.patch").unlink()
+        (self.sing_box.parents[2] / "patches/sing-box-v1.14.12/0003-anytls-hot-update.patch").unlink()
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_tuic_inbound_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-box-v1.14.11/0004-tuic-hot-update.patch").unlink()
+        (self.sing_box.parents[2] / "patches/sing-box-v1.14.12/0004-tuic-hot-update.patch").unlink()
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_remote_rule_set_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-box-v1.14.11/0005-remote-rule-set.patch").unlink()
+        (self.sing_box.parents[2] / "patches/sing-box-v1.14.12/0005-remote-rule-set.patch").unlink()
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_hook_race_patch_is_rejected(self):
@@ -185,7 +185,7 @@ class PrepareTests(unittest.TestCase):
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_tuic_quic_patch_is_rejected(self):
-        (self.sing_box.parents[2] / "patches/sing-quic-4e091c605615/0002-tuic-hot-update.patch").unlink()
+        (self.sing_box.parents[2] / "patches/sing-quic-bde8d2c8158b/0002-tuic-hot-update.patch").unlink()
         self.assertNotEqual(self.prepare().returncode, 0)
 
     def test_a_missing_anytls_followup_patch_is_rejected(self):

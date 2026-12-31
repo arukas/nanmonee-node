@@ -2,7 +2,7 @@
 
 面板 `arukas/nanmonee` 的 Go 节点 agent。它从面板拉取快照、把快照编译成 sing-box 内核配置、以内嵌方式运行内核，并把流量批次写回面板。
 
-本仓只包含节点侧源码：`node/`（Go 模块 `nanmonee/node`）、根 `LICENSE`，以及三套固定上游补丁 `patches/sing-box-v1.14.11`、`patches/sing-quic-4e091c605615`、`patches/sing-anytls-130d2e61b889`。面板侧代码（API、安装脚本、systemd 单元、配额与订阅）留在面板仓。
+本仓只包含节点侧源码：`node/`（Go 模块 `nanmonee/node`）、根 `LICENSE`，以及三套固定上游补丁 `patches/sing-box-v1.14.12`、`patches/sing-quic-bde8d2c8158b`、`patches/sing-anytls-130d2e61b889`。面板侧代码（API、安装脚本、systemd 单元、配额与订阅）留在面板仓。
 
 ## 目录
 
@@ -20,10 +20,10 @@
 
 | 项目 | 固定值 |
 | --- | --- |
-| agent 版本（握手与 `User-Agent` 上报） | `0.19.3` |
+| agent 版本（握手与 `User-Agent` 上报） | `0.19.4` |
 | 控制面 API | `nanmonee-node-v1`，端点 `/api/node/v1/{handshake,config,users,report}` |
-| 内核 | sing-box `v1.14.11`（提交 `dd41fd809165ededc39f55d8017713cc7a223b30`）加本仓五份补丁 |
-| QUIC 栈 | sing-quic 提交 `4e091c6056158a16dc623e6be8366ccdeb91a962` 加两份补丁 |
+| 内核 | sing-box `v1.14.12`（提交 `68c269c0f816ab3740a29f8531ba544e56694506`）加本仓五份补丁 |
+| QUIC 栈 | sing-quic 提交 `bde8d2c8158b6fd9af5aebb359dc46ccb171ba95` 加两份补丁 |
 | AnyTLS 会话层 | sing-anytls `v0.0.11`（`130d2e61b8895727bfed4942c535e91b246a9603`）加三份补丁 |
 | VLESS 会话层 | sing-vmess `v0.2.9-0.20261222105445-389585b06e6f`（上游已支持 XUDP `FrontHeadroom`/`RearHeadroom`，无本地补丁） |
 | 协议 | VLESS（Reality + `xtls-rprx-vision`）、Hysteria2、AnyTLS、TUIC v5 |
@@ -36,6 +36,8 @@ Agent 0.18.0 增加远程二进制规则集和 `X-Nanmonee-Rule-Set-Protocol: na
 Agent 0.19.0 增加 VPS 直连出口 14 项服务解锁与地区判断（`unlock_protocol: nanmonee-unlock-v1`、`GET/POST /api/node/v1/unlock`），按 VPS 选单个在线代表节点异步探测上报，对应面板提交 `d2af029958b15302374d79762fe3ec2b27b5cbac`。
 
 Agent 0.19.1 修复升级器误拉起已停用单元与冷启动 403 重启风暴（`nanmonee-node-updater` 跳过非运行/已禁用单元，`nanmonee-node` 冷启动收到 401/403 时保持代理关闭并按 60 秒间隔重试，同时同步了 Claude Code 解锁文案更新），对应面板提交 `f0a39a8b141a1eb247c19e1b085c3f155cf41116`。
+
+Agent 0.19.4 将内嵌内核升级至 `sing-box v1.14.12`（`68c269c0f816`），修复路由规则域名匹配未去掉末尾点（`.`）导致 `domain`/`domain_suffix`/`domain_keyword`/`domain_regex` 及 reject / AdGuard 规则可被带尾点域名绕过的问题（CVE-2026-161951，CVSS 4.0 5.3）；同步 `sing-quic` `bde8d2c8158b`（含 BBR 吞吐修复）、`sing-tun` `09853d2cb194` 与 `tailscale` `4fb5ace8dccd`。五份 sing-box 补丁与两份 sing-quic 补丁原样应用（上游未改动被补丁涉及的文件，校验和不变），控制面契约与面板协议不变，仍对应面板提交 `f0a39a8b141a1eb247c19e1b085c3f155cf41116`。
 
 Agent 0.19.3 将内嵌内核升级至 `sing-box v1.14.11`（`dd41fd809165`）、`sing-quic` `4e091c605615` 与 `sing-tun` `72d5a0b1f096`，同步 `sing` `7151e5119da6` 与 `sing-vmess` `389585b06e6f`；五份 sing-box 补丁与两份 sing-quic 补丁对上游新版本重新对齐（仅 `protocol/anytls/inbound.go` 的结果内容随上游合并检出用户变化，补丁文件本身按新基线重出），控制面契约与面板协议不变，仍对应面板提交 `f0a39a8b141a1eb247c19e1b085c3f155cf41116`。
 
